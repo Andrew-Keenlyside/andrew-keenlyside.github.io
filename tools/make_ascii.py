@@ -1,9 +1,9 @@
 """Build the ASCII renders used on the site from public HiP-CT data.
 
 Sources (Human Organ Atlas, CC BY 4.0), read straight from the public bucket:
-  S-21-46 whole brain, 19.57 um, BM18   doi:10.15151/ESRF-DC-2222698126  (hero sweep; coronal sweep on /bridge/)
+  S-21-46 whole brain, 19.57 um, BM18   doi:10.15151/ESRF-DC-2222698126  (hero sweep; coronal sweep on /fibregraph/)
 
-Writes assets/ascii/hero.json and bridge.json, then pastes the middle-ish frame into
+Writes assets/ascii/hero.json and fibregraph.json, then pastes the middle-ish frame into
 index.html between <!--ascii:NAME--> markers so the page
 shows them without JavaScript. A render is a string of rows joined by "\n";
 a space means no tissue.
@@ -124,8 +124,8 @@ def sweep(sl, n_idx: int, frames: int = 48, solid: bool = False) -> tuple[dict, 
     return out, [int(i) for i in picks]
 
 
-def bridge(vol: np.ndarray) -> dict:
-    """Coronal sweep through S-21-46, anterior to posterior, for /bridge/."""
+def fibregraph(vol: np.ndarray) -> dict:
+    """Coronal sweep through S-21-46, anterior to posterior, for /fibregraph/."""
     # vol is (z, y, x): y runs superior to inferior, z posterior to anterior, x across the hemispheres
     sl = lambda z: vol[vol.shape[0] - 1 - z]  # coronal plane, superior up; i = 0 is the front
     sets, picks = sweep(sl, vol.shape[0], solid=True)
@@ -151,17 +151,17 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     vol = read_n5(S2146).astype(np.float32)
     h = hero(vol)
-    (OUT / "bridge.json").write_text(json.dumps(bridge(vol), separators=(",", ":")))
+    (OUT / "fibregraph.json").write_text(json.dumps(fibregraph(vol), separators=(",", ":")))
     (OUT / "hero.json").write_text(json.dumps(h, separators=(",", ":")))
     page = SITE / "index.html"
     if page.exists():
         html = page.read_text()
         html = paste(html, "hero", h["120"][round(len(h["120"]) * 0.3)])
         page.write_text(html)
-    bpage = SITE / "bridge" / "index.html"
+    bpage = SITE / "fibregraph" / "index.html"
     if bpage.exists():
-        b = json.loads((OUT / "bridge.json").read_text())["120"]
-        bpage.write_text(paste(bpage.read_text(), "bridge", b[len(b) // 2]))
+        b = json.loads((OUT / "fibregraph.json").read_text())["120"]
+        bpage.write_text(paste(bpage.read_text(), "fibregraph", b[len(b) // 2]))
     for f in OUT.glob("*.json"):
         print(f.name, f.stat().st_size // 1024, "KB")
     print("hero rows", h["120"][0].count("\n") + 1)
