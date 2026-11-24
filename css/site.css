@@ -262,7 +262,7 @@ h3, h4 { margin: 0; letter-spacing: -0.015em; }
 
 /* FibreGraph logo as page mark; follows the same theme switch as the colour tokens */
 h1.logo { margin: 0 0 1.75rem; line-height: 0; }
-h1.logo img { display: block; width: min(100%, 30rem); height: auto; }
+h1.logo img { display: block; width: min(100%, 26rem); height: auto; }
 h1.logo .logo-dark { display: none; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) h1.logo .logo-light { display: none; }
