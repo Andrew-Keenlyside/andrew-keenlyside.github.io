@@ -102,3 +102,6 @@ html.fg-enter.fg-enter-go .fg-field .readout, html.fg-enter.fg-enter-go .fg-hud 
   .fg-trunk { max-width: 24rem; margin-top: 1rem; }
 }
 
+
+/* a plate drawn at the screen's own pixels (page.js) covers the JPEG it replaces; readouts stay on top */
+.fg-img .fg-live { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

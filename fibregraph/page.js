@@ -80,3 +80,123 @@
   window.addEventListener("resize", queue);
   update();
 })();
+
+// Plates with the hero's grain (the arc): drawn once, still, at the screen's own pixels from the tone
+// before grain (img/*-tone.webp, R tone, G strands), so the pixel-sized grain is never resampled (a
+// resampled JPEG of it aliases). Not animated, not interactive. Without WebGL 2 the JPEG stays.
+(() => {
+  "use strict";
+  const plates = [...document.querySelectorAll(".fg-img[data-tone]")];
+  // the JPEG fallback carries data-src (no src), so it is fetched only when it is really shown
+  const jpeg = (el) => el.querySelectorAll("img[data-src]").forEach((i) => { i.hidden = false; i.src = i.dataset.src; });
+  document.documentElement.classList.add("fg-plates");   // tells the head script's safety timer we took over
+  if (!plates.length) return;
+  if (!document.createElement("canvas").getContext("webgl2")) { plates.forEach(jpeg); return; }
+  const VS = `#version 300 es
+in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
+  const FS = `#version 300 es
+precision highp float;
+uniform sampler2D tTone, tNoise;
+uniform vec2 uRes, uNoiseSize;
+uniform float uCell;
+uniform vec3 uGround, uInk;
+out vec4 colour;
+void main() {
+  vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec2 tm = texture(tTone, fc / uRes).rg;
+  float T = tm.r, M = tm.g;
+  // the hero's grain: one random threshold and strength per CSS pixel, a soft threshold whose mean is the tone
+  vec4 nz = texture(tNoise, (floor(fc / uCell) + 0.5) / uNoiseSize);
+  float tt = pow(T, 1.15);
+  float w = max(1e-4, min(0.4, 2.0 * min(tt, 1.0 - tt)));
+  float B = clamp((tt - nz.r) / w + 0.5, 0.0, 1.0);
+  float ink = max(clamp(0.64 * B * (0.45 + 0.55 * nz.g) + 0.36 * T, 0.0, 1.0), M * 0.97);
+  colour = vec4(mix(uGround, uInk, ink), 1.0);
+}`;
+  const ctx2d = document.createElement("canvas").getContext("2d");
+  const rgb = (v) => { ctx2d.fillStyle = "#000"; ctx2d.fillStyle = v.trim(); const h = ctx2d.fillStyle; return [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255); };
+  const SCHEMES = { night: ["--night", "--thread"], theme: ["--ground", "--ink"] };
+  const bytes = (n) => { const a = new Uint8Array(n); for (let o = 0; o < n; o += 65536) crypto.getRandomValues(a.subarray(o, o + 65536)); return a; };
+
+  plates.forEach((el) => {
+    const imgs = [...el.querySelectorAll("img")];
+    const canvas = document.createElement("canvas");
+    canvas.className = "fg-live";
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", imgs[0].alt);
+    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
+    if (!gl) { jpeg(el); return; }
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    const prog = gl.createProgram();
+    try {
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    } catch (e) { console.warn("FibreGraph plate:", e); jpeg(el); return; }
+    gl.useProgram(prog);
+    gl.bindVertexArray(gl.createVertexArray());
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "p");
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const U = {};
+    for (const n of ["tTone", "tNoise", "uRes", "uNoiseSize", "uCell", "uGround", "uInk"]) U[n] = gl.getUniformLocation(prog, n);
+    gl.uniform1i(U.tTone, 0); gl.uniform1i(U.tNoise, 1);
+    const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); return t; };
+    const params = (filter) => { for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); };
+
+    // the canvas takes the JPEG's place and proportions; the JPEG loads only on a failure
+    const w0 = Number(imgs[0].getAttribute("width")), h0 = Number(imgs[0].getAttribute("height"));
+    el.style.aspectRatio = `${w0} / ${h0}`;
+    imgs.forEach((i) => { i.hidden = true; });
+    el.insertBefore(canvas, imgs[imgs.length - 1].nextSibling);
+    const restore = () => { canvas.remove(); el.style.aspectRatio = ""; jpeg(el); };
+    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); restore(); });
+
+    let ready = false, cells = [0, 0];
+    function draw() {
+      if (!ready) return;
+      const r = el.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = Math.max(1, Math.round(r.width * dpr)), ch = Math.max(1, Math.round(r.height * dpr));
+      canvas.width = cw; canvas.height = ch;
+      gl.viewport(0, 0, cw, ch);
+      const nw = Math.ceil(r.width), nh = Math.ceil(r.height);
+      if (nw !== cells[0] || nh !== cells[1]) {
+        cells = [nw, nh];
+        tex(1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, nw, nh, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes(nw * nh * 4));
+        params(gl.NEAREST);
+      }
+      const cs = getComputedStyle(document.documentElement), [g, i] = SCHEMES[el.dataset.scheme || "night"];
+      gl.uniform2f(U.uRes, cw, ch);
+      gl.uniform2f(U.uNoiseSize, nw, nh);
+      gl.uniform1f(U.uCell, dpr);
+      gl.uniform3fv(U.uGround, rgb(cs.getPropertyValue(g)));
+      gl.uniform3fv(U.uInk, rgb(cs.getPropertyValue(i)));
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    let loading = false;
+    const load = () => {
+      if (loading) return;
+      loading = true;
+      const img = new Image();
+      img.decoding = "async";
+      img.src = el.dataset.tone;
+      img.decode().then(() => {
+        tex(0);
+        gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, img);
+        params(gl.LINEAR);
+        gl.activeTexture(gl.TEXTURE0);
+        ready = true;
+        draw();
+      }).catch((e) => { console.warn("FibreGraph plate:", e); restore(); });
+    };
+    new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) load(); }, { rootMargin: "600px 0px" }).observe(el);
+    let rz = 0;
+    new ResizeObserver(() => { cancelAnimationFrame(rz); rz = requestAnimationFrame(draw); }).observe(el);
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", draw);
+    new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  });
+})();
+

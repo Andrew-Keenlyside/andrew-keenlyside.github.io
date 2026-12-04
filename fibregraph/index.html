@@ -22,7 +22,8 @@
 <link rel="stylesheet" href="../css/site.css">
 <link rel="stylesheet" href="design.css">
 <link rel="stylesheet" href="hero.css">
-<script>document.documentElement.classList.add("fg-enter");setTimeout(function(){document.documentElement.classList.add("fg-enter-go")},3500)</script>
+<script>document.documentElement.classList.add("fg-enter");setTimeout(function(){document.documentElement.classList.add("fg-enter-go")},3500);
+setTimeout(function(){if(!document.documentElement.classList.contains("fg-plates"))document.querySelectorAll("img[data-src]").forEach(function(i){i.src=i.dataset.src})},4000)</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -124,8 +125,9 @@
 </section>
 
 <figure class="fg-band" aria-labelledby="fg-band-cap">
-  <div class="fg-img">
-    <img src="img/arc-dark.jpg" width="2400" height="1071" loading="lazy" decoding="async" alt="The upper half of the brain seen from the side as white stipple on black: a bright vertical haze of fibres, with bold strands sweeping in from the lower left">
+  <div class="fg-img" data-tone="img/arc-tone.webp" data-scheme="night">
+    <img data-src="img/arc-dark.jpg" width="2400" height="1071" decoding="async" alt="The upper half of the brain seen from the side as white stipple on black: a bright vertical haze of fibres, with bold strands sweeping in from the lower left">
+    <noscript><img src="img/arc-dark.jpg" width="2400" height="1071" alt="The upper half of the brain seen from the side as white stipple on black: a bright vertical haze of fibres, with bold strands sweeping in from the lower left"></noscript>
     <span class="fg-scale" style="--w:11.36%"><i></i>20&nbsp;mm</span>
     <span class="fg-hud2" aria-hidden="true"><span class="tl">Sagittal &middot; upper brain</span><span class="tr">y &minus;104 &rarr; +72 mm<br>z &minus;8 &rarr; +71 mm</span><span class="br fg-orient2"><span></span><span>S</span><span></span><span>P</span><b></b><span>A</span><span></span><span>I</span><span></span></span></span>
   </div>

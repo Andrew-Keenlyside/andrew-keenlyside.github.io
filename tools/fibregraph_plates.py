@@ -5,7 +5,8 @@ depth from the third axis, nodes only at strand ends (the mood board's version 3
 
 Usage: python tools/fibregraph_plates.py TRK OUTDIR [trunk arc dome]
 Writes per plate: <name>-dark.jpg and/or <name>-light.jpg (the arc at its web width, 2400 px, with
-the live hero's grain so the two match; the others at render size with clumped stipple). Set PALETTE=site for the plain site
+the live hero's grain so the two match, plus arc-tone.webp, from which the page draws that grain at
+the screen's own pixels; the others at render size with clumped stipple). Set PALETTE=site for the plain site
 greys; the default is the page's paper and night.
 """
 import sys, json, numpy as np, nibabel as nib
@@ -202,6 +203,10 @@ def compose(name, W, H, axes, depth_axis, near_is_less, crop, mass, strands_from
         tw = HERO_GRAIN[name]; th = int(round(H * tw / W))
         rs = lambda x: np.asarray(Image.fromarray(np.clip(x, 0, 1).astype(np.float32), "F").resize((tw, th), Image.LANCZOS))
         S = np.maximum(hero_grain(rs(T), seed + 200), rs(M) * 0.97)
+        # the tone before grain (R) and the strands (G), 24 levels: fibregraph/page.js draws the grain
+        # from it at the screen's own pixels, so it is never resampled (resampled pixel noise aliases)
+        rg = np.round(np.stack([np.clip(rs(T), 0, 1), np.clip(rs(M), 0, 1), np.zeros((th, tw), np.float32)], -1) * 23) / 23
+        Image.fromarray((rg * 255 + 0.5).astype(np.uint8)).save(f"{OUT}/{name}-tone.webp", lossless=True, method=6)
     else:
         S = stipple(np.clip(T, 0, 1), seed + 100)
         S = np.maximum(S, M * 0.97)                # strands and nodes crisp over the grain
