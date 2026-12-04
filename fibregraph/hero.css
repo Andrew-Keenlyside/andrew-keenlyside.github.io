@@ -23,16 +23,16 @@
   .fg-lines path, .fg-lines circle { transition: none; }
 }
 
-/* then the text, the caption and the readouts fade up (hero.js adds fg-enter-go once the strands are
-   traced; the head script adds it after 3.5 s whatever happens). Without script or with reduced
+/* then the text, the caption and the readouts fade up slowly (hero.js adds fg-enter-go 0.6 s into the
+   trace; the head script adds it after 3.5 s whatever happens). Without script or with reduced
    motion everything stands as written. */
 html.fg-enter .fg-hero .hero-text > *, html.fg-enter .fg-field .readout, html.fg-enter .fg-hud { opacity: 0; transform: translateY(12px); }
 html.fg-enter.fg-enter-go .fg-hero .hero-text > *, html.fg-enter.fg-enter-go .fg-field .readout, html.fg-enter.fg-enter-go .fg-hud {
-  opacity: 1; transform: none; transition: opacity 520ms cubic-bezier(.22, 1, .36, 1), transform 520ms cubic-bezier(.22, 1, .36, 1); }
-html.fg-enter.fg-enter-go .fg-hero .hero-text > :nth-child(2) { transition-delay: 60ms; }
-html.fg-enter.fg-enter-go .fg-hero .hero-text > :nth-child(3) { transition-delay: 120ms; }
-html.fg-enter.fg-enter-go .fg-hero .hero-text > :nth-child(4) { transition-delay: 180ms; }
-html.fg-enter.fg-enter-go .fg-field .readout, html.fg-enter.fg-enter-go .fg-hud { transition-delay: 240ms; }
+  opacity: 1; transform: none; transition: opacity 1200ms cubic-bezier(.45, 0, .25, 1), transform 1200ms cubic-bezier(.45, 0, .25, 1); }
+html.fg-enter.fg-enter-go .fg-hero .hero-text > :nth-child(2) { transition-delay: 150ms; }
+html.fg-enter.fg-enter-go .fg-hero .hero-text > :nth-child(3) { transition-delay: 300ms; }
+html.fg-enter.fg-enter-go .fg-hero .hero-text > :nth-child(4) { transition-delay: 450ms; }
+html.fg-enter.fg-enter-go .fg-field .readout, html.fg-enter.fg-enter-go .fg-hud { transition-delay: 600ms; }
 @media (prefers-reduced-motion: reduce) {
   html.fg-enter .fg-hero .hero-text > *, html.fg-enter .fg-field .readout, html.fg-enter .fg-hud { opacity: 1; transform: none; transition: none; }
 }

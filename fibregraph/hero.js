@@ -180,7 +180,7 @@ void main() {
   let dirty = true, last = 0, ready = false;
   // load order: the bold strands trace first, then the text and the stipple come in
   let enterAt = 0, texAt = 0, gain = reduce.matches ? 1 : 0;
-  const TRACE = 1500, DEVELOP = 900;   // the last strand finishes tracing at about 1.4 s (hero.css)
+  const START = 600, DEVELOP = 2000;   // text and stipple start fading in 0.6 s into the trace (which ends at about 1.4 s)
   const go = () => document.documentElement.classList.add("fg-enter-go");
   const FMIN = -60, FMAX = 60;
 
@@ -318,8 +318,8 @@ void main() {
     last = t;
     if (!ready) return;
     if (gain < 1) {
-      const k = Math.min(1, Math.max(0, (t - Math.max(enterAt + TRACE, texAt)) / DEVELOP));
-      gain = reduce.matches ? 1 : 1 - (1 - k) ** 3;
+      const k = Math.min(1, Math.max(0, (t - Math.max(enterAt + START, texAt)) / DEVELOP));
+      gain = reduce.matches ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * k);   // a slow, even fade
       dirty = true;
     }
     if (!paused && gain >= 1) {
@@ -376,8 +376,8 @@ void main() {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       lines?.classList.add("on");
     }));
-    // 2. the text comes in once they have been traced
-    setTimeout(go, reduce.matches ? 0 : TRACE);
+    // 2. the text starts to fade in while they are still tracing
+    setTimeout(go, reduce.matches ? 0 : START);
 
     new ResizeObserver(layout).observe(stage);
     document.fonts?.ready.then(layout);
@@ -399,11 +399,11 @@ void main() {
     canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); fallback(); go(); });
     requestAnimationFrame(tick);
 
-    // 3. the stipple develops once its textures are in and the strands have been traced. The images
-    //    decode off the main thread during the trace and go to the GPU only after it, so it never stutters.
+    // 3. the stipple develops alongside the text. The images decode off the main thread and go to the
+    //    GPU at the start of the fade, not at the very start of the trace.
     try {
       const [ia, ib] = await Promise.all([decoded(base + "layers-a.webp"), decoded(base + "layers-b.webp")]);
-      const wait = enterAt + TRACE - performance.now();
+      const wait = enterAt + START - performance.now();
       if (wait > 0 && !reduce.matches) await new Promise((r) => setTimeout(r, wait));
       await texture(0, ia, true);
       await texture(1, ib, true);
