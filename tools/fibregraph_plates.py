@@ -4,10 +4,8 @@ Cropped compositions, a few bold strands over a faint mass, density glow, tone m
 depth from the third axis, nodes only at strand ends (the mood board's version 3 studies).
 
 Usage: python tools/fibregraph_plates.py TRK OUTDIR [trunk arc dome]
-Writes per plate: <name>-dark.jpg / <name>-light.jpg (stippled; the fallback without WebGL 2) and
-<name>-tone.webp (R = tone before stipple, G = bold strands and nodes, 24 levels) for fibregraph/page.js,
-which draws the stipple live. Set PALETTE=site for the plain site greys; the default is the
-page's paper and night.
+Writes per plate: <name>-dark.jpg and/or <name>-light.jpg. Set PALETTE=site for the plain site
+greys; the default is the page's paper and night.
 """
 import sys, json, numpy as np, nibabel as nib
 import matplotlib
@@ -184,13 +182,6 @@ def compose(name, W, H, axes, depth_axis, near_is_less, crop, mass, strands_from
     widths = list(np.linspace(2.6, 1.3, len(strands)))
     M = strand_layer(W, H, strands, axes, crop, "black", widths, nodes)
     T = T + 0.35 * gaussian_filter(M, 5)          # strands glow a little
-    # tone and strands for the live stipple in the browser (R tone, G strands), 24 grey levels:
-    # the stipple hides the steps and lossless WebP compresses it far better
-    tw = TONE_W.get(name, W); th = int(round(H * tw / W))
-    rg = np.stack([np.clip(T, 0, 1), np.clip(M, 0, 1), np.zeros_like(T)], -1)
-    small = np.asarray(Image.fromarray((rg * 255 + 0.5).astype(np.uint8)).resize((tw, th), Image.LANCZOS), np.float32) / 255
-    small = np.round(small * 23) / 23                      # quantise after resizing, or resizing brings levels back
-    Image.fromarray((small * 255 + 0.5).astype(np.uint8)).save(f"{OUT}/{name}-tone.webp", lossless=True, method=6)
     S = stipple(np.clip(T, 0, 1), seed + 100)
     S = np.maximum(S, M * 0.97)                    # strands and nodes crisp over the grain
     outs = {}
@@ -213,7 +204,6 @@ X, Y, Z = 0, 1, 2
 
 # 1. Hero: sagittal, lateral left hemisphere only (long front-to-back association arcs), light at the front.
 ONLY = sys.argv[3:] or ["trunk", "arc", "dome"]
-TONE_W = {"trunk": 800, "arc": 1600, "dome": 1400, "hero": 2000}
 lat = [s for s in sub if s[:, 0].mean() < -15]
 assoc = [s for s in ALL if s[:, 0].mean() < -25 and np.ptp(s[:, 1]) > 60]
 if "hero" in ONLY:

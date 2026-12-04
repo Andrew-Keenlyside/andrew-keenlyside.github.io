@@ -11,17 +11,15 @@
   --paper: #edeae3;       /* fixed, for plates that stay paper in both themes */
   --night: #0d0e10;       /* fixed, for the band that stays night in both themes */
   --thread: #f4f1ea;
-  --print-ink: #16161a;   /* fixed, ink on the paper plate */
-  --glow: 0;
   --grain: 0.035;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.03; --glow: 0.07;
+    --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.03;
   }
 }
 :root[data-theme="dark"] {
-  --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.03; --glow: 0.07;
+  --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.03;
 }
 
 /* grain over the whole page; it stays still (a moving overlay reads as the page swaying).
@@ -71,9 +69,7 @@ main > section.fg-statement { padding-top: clamp(4rem, 8vw, 6.5rem); align-items
   .fg-hud2 .tr { display: none; }
 }
 
+/* with JS, page.js swaps the pattern above for one random noise image the size of the window, laid
+   behind the content: body and the sticky top bar share it (fixed), images cover it */
 html.fg-js body::after { display: none; }
-.fg-grain { position: fixed; left: 0; top: 0; z-index: 20; pointer-events: none; opacity: var(--grain); }
-
-/* dark theme: a faint light from each image's own density, spilling onto the page (page.js places it) */
-.fg-glow-layer { position: absolute; left: 0; top: 0; width: 100%; z-index: -1; pointer-events: none; overflow: hidden; }
-.fg-glow { position: absolute; background-size: 100% 100%; opacity: var(--glow); }
+html.fg-js body, html.fg-js .top { background-image: var(--fg-grain); background-attachment: fixed; background-repeat: repeat; background-position: 0 0; }
