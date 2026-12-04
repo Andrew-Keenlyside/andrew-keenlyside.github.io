@@ -38,14 +38,24 @@
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
   const FS = `#version 300 es
 precision highp float;
-uniform sampler2D tA, tB, tNoise;
-uniform vec2 uRes, uOrigin, uNoiseOff, uFade;
+uniform sampler2D tA, tB;
+uniform uint uFrame;
+uniform vec2 uRes, uOrigin, uFade;
 uniform vec4 uExtent, uBox0, uBox1;
 uniform vec3 uLight, uGround, uInk;
-uniform float uPxmm, uTexPxmm, uSS, uFeather, uLod[5], uW[5];
+uniform float uPxmm, uTexPxmm, uFeather, uLod[5], uW[5];
 out vec4 colour;
 
 // low (not zero) inside a box where text sits, rising softly to 1 well outside it
+// PCG3D hash: independent random values per sample position and per frame (no tile, no drift)
+uvec3 pcg3d(uvec3 v) {
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return v;
+}
+
 float clearOf(vec4 b, vec2 p) {
   vec2 d = max(b.xy - p, p - b.zw);
   return mix(0.04, 1.0, smoothstep(-0.25 * uFeather, uFeather, max(d.x, d.y)));
@@ -78,12 +88,13 @@ void main() {
   T *= clearOf(uBox0, fc) * clearOf(uBox1, fc);
   T = clamp(T, 0.0, 1.0);
 
-  // tone made of grain: threshold clumped noise against the tone, four taps per pixel
+  // tone made of grain: four independent random thresholds per pixel, fresh each frame
   float tt = pow(T, 1.15);
+  uvec2 px = uvec2(fc) * 2u;
   float B = 0.0;
   for (int k = 0; k < 4; k++) {
-    vec2 o = vec2(float(k & 1), float(k >> 1)) * 0.5 - 0.25;
-    B += float(texture(tNoise, (fc + o) * uSS / 256.0 + uNoiseOff).r < tt);   // strict: zero tone prints nothing
+    uvec3 h = pcg3d(uvec3(px + uvec2(uint(k & 1), uint(k >> 1)), uFrame));
+    B += float(float(h.x >> 8u) / 16777216.0 < tt);   // strict: zero tone prints nothing
   }
   B *= 0.25;
   float ink = clamp(0.72 * B + 0.28 * T, 0.0, 1.0);
@@ -112,8 +123,8 @@ void main() {
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const U = {};
-  for (const n of ["tA", "tB", "tNoise", "uRes", "uOrigin", "uNoiseOff", "uFade", "uExtent", "uBox0", "uBox1",
-    "uLight", "uGround", "uInk", "uPxmm", "uTexPxmm", "uSS", "uFeather", "uLod", "uW"]) U[n] = gl.getUniformLocation(prog, n);
+  for (const n of ["tA", "tB", "uFrame", "uRes", "uOrigin", "uFade", "uExtent", "uBox0", "uBox1",
+    "uLight", "uGround", "uInk", "uPxmm", "uTexPxmm", "uFeather", "uLod", "uW"]) U[n] = gl.getUniformLocation(prog, n);
 
   async function texture(unit, url, mip) {
     const img = new Image();
@@ -149,7 +160,7 @@ void main() {
   let view = { cw: 1, ch: 1, dpr: 1, pxmm: 1, y0: 0, z1: 0 };   // device px; mm at the top-left corner
   let fade = [0, 0];
   let boxes = [[-9, -9, -9, -9], [-9, -9, -9, -9]];
-  let noiseOff = [0, 0], lastBoil = 0;
+  let frame = 1, lastBoil = 0;
   let ground = [0.9, 0.9, 0.9], ink = [0.07, 0.07, 0.07];
   let dirty = true, last = 0, ready = false, drawn = false;
   const FMIN = -60, FMAX = 60;
@@ -234,8 +245,7 @@ void main() {
     gl.uniform1fv(U.uLod, c.map((x) => Math.min(Math.abs(x - focus) / 24 * 1.6, 3)));
     gl.uniform1fv(U.uW, c.map((x) => 0.12 + 0.88 * Math.exp(-(((x - focus) / 22) ** 2))));   // as in tools/fibregraph_hero.py
     gl.uniform3f(U.uLight, light[0], light[1], meta.light.r);
-    gl.uniform2f(U.uNoiseOff, noiseOff[0], noiseOff[1]);
-    gl.uniform1f(U.uSS, view.dpr < 1.5 ? 3 : 2);   // noise texels per device pixel: finer grain, four taps average it
+    gl.uniform1ui(U.uFrame, frame);
     gl.uniform2f(U.uFade, fade[0], fade[1]);
     gl.uniform4fv(U.uBox0, boxes[0]);
     gl.uniform4fv(U.uBox1, boxes[1]);
@@ -268,7 +278,8 @@ void main() {
     const k = reduce.matches ? 1 : Math.min(1, dt * 1.5);
     const ny = light[0] + (target[0] - light[0]) * k, nz = light[1] + (target[1] - light[1]) * k;
     if (Math.abs(ny - light[0]) + Math.abs(nz - light[1]) > 0.01) { light = [ny, nz]; dirty = true; }
-    if (!reduce.matches && t - lastBoil > 125) { lastBoil = t; noiseOff = [Math.random(), Math.random()]; dirty = true; }
+    // fresh grain ten times a second: a new random seed, never a moved copy of the old grain
+    if (!reduce.matches && t - lastBoil > 100) { lastBoil = t; frame = (Math.random() * 4294967295) >>> 0; dirty = true; }
     if (dirty) { dirty = false; render(); updateReadout(); }
   }
 
@@ -287,10 +298,9 @@ void main() {
       await Promise.all([
         texture(0, base + "layers-a.webp", true),
         texture(1, base + "layers-b.webp", true),
-        texture(2, base + "noise.webp", false),
       ]);
     } catch (e) { console.warn("FibreGraph hero:", e); fallback(); return; }
-    gl.uniform1i(U.tA, 0); gl.uniform1i(U.tB, 1); gl.uniform1i(U.tNoise, 2);
+    gl.uniform1i(U.tA, 0); gl.uniform1i(U.tB, 1);
 
     home = [meta.light.y, meta.light.z];
     light = home.slice();
@@ -329,4 +339,40 @@ void main() {
   }
 
   init();
+})();
+
+// Still plates: a faint grain that changes like film, not a sliding pattern. Six independent
+// random tiles are made once; the visible plates switch between them in random order.
+(() => {
+  "use strict";
+  const plates = [...document.querySelectorAll(".fg-img")];
+  if (!plates.length) return;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const S = 384, N = 6, tiles = [];
+  for (let i = 0; i < N; i++) {
+    const c = document.createElement("canvas");
+    c.width = c.height = S;
+    const ctx = c.getContext("2d"), img = ctx.createImageData(S, S), d = img.data;
+    const rnd = new Uint8Array(S * S);
+    for (let o = 0; o < rnd.length; o += 65536) crypto.getRandomValues(rnd.subarray(o, o + 65536));   // the API gives 64 KB per call
+    for (let p = 0; p < S * S; p++) { const v = rnd[p]; d[4 * p] = d[4 * p + 1] = d[4 * p + 2] = v; d[4 * p + 3] = 255; }
+    ctx.putImageData(img, 0, 0);
+    tiles.push(`url(${c.toDataURL("image/png")})`);
+  }
+  const visible = new Set();
+  const cur = new Map();
+  const pick = (el) => {
+    let k;
+    do { k = Math.floor(Math.random() * N); } while (k === cur.get(el) && N > 1);
+    cur.set(el, k);
+    el.style.setProperty("--fg-noise", tiles[k]);
+    el.style.setProperty("--fg-noise-pos", `${Math.floor(Math.random() * S)}px ${Math.floor(Math.random() * S)}px`);
+  };
+  plates.forEach(pick);
+  const io = new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? visible.add(e.target) : visible.delete(e.target))));
+  plates.forEach((p) => io.observe(p));
+  setInterval(() => {
+    if (reduce.matches || document.hidden) return;
+    visible.forEach(pick);
+  }, 110);
 })();

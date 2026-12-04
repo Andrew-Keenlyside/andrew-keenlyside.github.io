@@ -190,7 +190,6 @@ for n in nodes:
             dr.ellipse([cx - r * 1.7, cy - r * 1.7, cx + r * 1.7, cy + r * 1.7], outline=150, width=max(1, lw // 2))
 M = np.asarray(M.resize((Ws, Hs), Image.LANCZOS), np.float32) / 255
 S = np.maximum(S, M)
-Image.fromarray((noise_tex * 255).astype(np.uint8)).convert("RGB").save(f"{args.out}/noise.webp", **WEBP)
 for name, ground, ink in [("light", (237, 234, 227), (22, 22, 26)), ("dark", (13, 14, 16), (244, 241, 234))]:   # fibregraph/design.css paper / night
     g, k_ = np.array(ground) / 255, np.array(ink) / 255
     Image.fromarray(((g + (k_ - g) * S[..., None]) * 255).astype(np.uint8)).save(

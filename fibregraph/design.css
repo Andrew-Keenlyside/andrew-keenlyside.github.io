@@ -22,15 +22,10 @@
   --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.05;
 }
 
-/* grain over the whole page, re-drawn a few times a second */
+/* grain over the whole page; it stays still (a moving overlay reads as the page swaying) */
 body::after {
-  content: ""; position: fixed; inset: -50%; z-index: 20; pointer-events: none; opacity: var(--grain);
+  content: ""; position: fixed; inset: 0; z-index: 20; pointer-events: none; opacity: var(--grain);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.2 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-@media (prefers-reduced-motion: no-preference) { body::after { animation: fg-grain 1s steps(6) infinite; } }
-@keyframes fg-grain {
-  0% { transform: translate(0, 0); } 20% { transform: translate(-3%, 2%); } 40% { transform: translate(2%, -3%); }
-  60% { transform: translate(-2%, -1%); } 80% { transform: translate(3%, 3%); } 100% { transform: translate(0, 0); }
 }
 
 /* sections: more air, larger heads */
