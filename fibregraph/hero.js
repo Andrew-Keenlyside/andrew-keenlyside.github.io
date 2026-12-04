@@ -36,15 +36,16 @@
   // ---------- shader ----------
   const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
-  const FS = `#version 300 es
+  // Two passes, so the GPU does the expensive part once per CSS pixel, not per device pixel:
+  //  1. tone: density layers, focus blur, light, fades -> an R8 image the size of the canvas in CSS px,
+  //     only when one of those changes;
+  //  2. grain: per device pixel, one tone lookup plus the noise -> the screen.
+  const FS_TONE = `#version 300 es
 precision highp float;
-uniform sampler2D tA, tB, tPhase;      // density layers; each grain cell's own clock offset
-uniform highp sampler2DArray tNoise;   // four random noise images, one value per CSS pixel
-uniform float uTime, uCell;
-uniform vec2 uNoiseSize;
-uniform vec2 uRes, uOrigin, uFade;
+uniform sampler2D tA, tB;
+uniform vec2 uRes, uToneSize, uOrigin, uFade;
 uniform vec4 uExtent, uBox0, uBox1;
-uniform vec3 uLight, uGround, uInk;
+uniform vec3 uLight;
 uniform float uPxmm, uTexPxmm, uFeather, uGain, uLod[5], uW[5];
 out vec4 colour;
 
@@ -56,12 +57,13 @@ float clearOf(vec4 b, vec2 p) {
 }
 
 void main() {
-  vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec2 s = uRes / uToneSize;                                                      // device px per tone px
+  vec2 fc = vec2(gl_FragCoord.x * s.x, uRes.y - gl_FragCoord.y * s.y);            // device px, top left
   vec2 mm = vec2(uOrigin.x + fc.x / uPxmm, uOrigin.y - fc.y / uPxmm);            // (y, z) in mm
   vec2 uv = vec2((mm.x - uExtent.x) / (uExtent.y - uExtent.x), (uExtent.w - mm.y) / (uExtent.w - uExtent.z));
   float edge = min(min(mm.x - uExtent.x, uExtent.y - mm.x), min(mm.y - uExtent.z, uExtent.w - mm.y));
   float inside = smoothstep(0.0, 4.0, edge);                                      // fade over 4 mm at the data's edge
-  float lod0 = max(0.0, log2(uTexPxmm / uPxmm));                                  // texels per device pixel
+  float lod0 = max(0.0, log2(uTexPxmm * s.x / uPxmm));                            // texels per tone pixel
 
   // layers away from the plane of focus are blurred (coarser mip) and dimmed
   float t0 = textureLod(tA, uv, lod0 + uLod[0]).r;
@@ -81,15 +83,24 @@ void main() {
   float T = (0.08 * lf + mass * lit + 0.25 * glow * lf) * inside * uGain;   // uGain: the stipple develops on load
   if (uFade.y > uFade.x) T *= smoothstep(uFade.x, uFade.y, fc.x);
   T *= clearOf(uBox0, fc) * clearOf(uBox1, fc);
-  T = clamp(T, 0.0, 1.0);
-
-  // tone made of grain: a random noise image the size of the canvas, one value per CSS pixel. Each cell
-  // fades to the next random image at its own moment (blue channel), so the grain changes softly, never all at once.
+  colour = vec4(clamp(T, 0.0, 1.0), 0.0, 0.0, 1.0);
+}`;
+  const FS_GRAIN = `#version 300 es
+precision highp float;
+uniform sampler2D tTone, tPhase;                // the tone pass; each grain cell's own clock offset
+uniform highp sampler2DArray tNoise;            // four random noise images, one value per CSS pixel
+uniform vec2 uRes, uNoiseSize;
+uniform float uTime, uCell;
+uniform vec3 uGround, uInk;
+out vec4 colour;
+void main() {
+  float T = texture(tTone, gl_FragCoord.xy / uRes).r;
+  vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  // tone made of grain: random noise images the size of the canvas, one value per CSS pixel. Every cell
+  // runs its own 1.6 s clock, offset at random, and fades to its next random value over the last 30 %
+  // of each period. The offsets are uniform, so the grain changes at the same rate at every moment.
   float tt = pow(T, 1.15);
   vec2 nuv = (floor(fc / uCell) + 0.5) / uNoiseSize;
-  // every cell runs its own 1.6 s clock, offset at random, and fades to its next random value over the
-  // last 30 % of each period. The offsets are uniform, so the grain changes at the same rate at every
-  // moment: no cycle, no surge, no pause.
   float u = uTime / 1.6 + texture(tPhase, nuv).r;
   float e = floor(u);
   vec4 na = texture(tNoise, vec3(nuv, mod(e, 4.0))), nb = texture(tNoise, vec3(nuv, mod(e + 1.0, 4.0)));
@@ -110,24 +121,42 @@ void main() {
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     return s;
   }
-  let prog;
-  try {
-    prog = gl.createProgram();
-    gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
-    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-  } catch (e) { console.warn("FibreGraph hero:", e); fallback(); document.documentElement.classList.add("fg-enter-go"); return; }
-  gl.useProgram(prog);
+  const link = (fs) => {
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, VS));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+    gl.bindAttribLocation(p, 0, "p");
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  };
+  let progTone, progGrain;
+  try { progTone = link(FS_TONE); progGrain = link(FS_GRAIN); }
+  catch (e) { console.warn("FibreGraph hero:", e); fallback(); document.documentElement.classList.add("fg-enter-go"); return; }
   gl.bindVertexArray(gl.createVertexArray());
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const loc = gl.getAttribLocation(prog, "p");
-  gl.enableVertexAttribArray(loc);
-  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const U = {};
-  for (const n of ["tA", "tB", "tPhase", "tNoise", "uTime", "uNoiseSize", "uCell", "uRes", "uOrigin", "uFade", "uExtent", "uBox0", "uBox1",
-    "uLight", "uGround", "uInk", "uPxmm", "uTexPxmm", "uFeather", "uGain", "uLod", "uW"]) U[n] = gl.getUniformLocation(prog, n);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const uniforms = (p, names) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, n)]));
+  const UT = uniforms(progTone, ["tA", "tB", "uRes", "uToneSize", "uOrigin", "uFade", "uExtent", "uBox0", "uBox1",
+    "uLight", "uPxmm", "uTexPxmm", "uFeather", "uGain", "uLod", "uW"]);
+  const UG = uniforms(progGrain, ["tTone", "tPhase", "tNoise", "uRes", "uNoiseSize", "uTime", "uCell", "uGround", "uInk"]);
+  gl.useProgram(progTone); gl.uniform1i(UT.tA, 0); gl.uniform1i(UT.tB, 1);
+  gl.useProgram(progGrain); gl.uniform1i(UG.tNoise, 2); gl.uniform1i(UG.tPhase, 3); gl.uniform1i(UG.tTone, 4);
+  // the tone pass draws into this (unit 4), one texel per CSS pixel
+  const tone = { tex: gl.createTexture(), fbo: gl.createFramebuffer(), w: 0, h: 0, key: "" };
+  function makeTone(w, h) {
+    tone.w = w; tone.h = h; tone.key = "";
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, tone.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, null);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tone.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tone.tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
 
   async function decoded(url) {
     const img = new Image();
@@ -199,7 +228,7 @@ void main() {
   }
   let clock = 0;
   let ground = [0.9, 0.9, 0.9], ink = [0.07, 0.07, 0.07];
-  let dirty = true, last = 0, ready = false;
+  let dirty = true, last = 0, ready = false, lastDraw = 0;
   // load order: the bold strands trace first, then the text and the stipple come in
   let enterAt = 0, texAt = 0, gain = reduce.matches ? 1 : 0;
   const START = 600, DEVELOP = 2000;   // text and stipple start fading in 0.6 s into the trace (which ends at about 1.4 s)
@@ -230,6 +259,7 @@ void main() {
     const nw = Math.ceil(r.width), nh = Math.ceil(r.height);
     if (nw !== noise.w || nh !== noise.h) {
       makeNoise(nw, nh);
+      makeTone(nw, nh);
     }
 
     const over = getComputedStyle(field).position === "absolute";
@@ -304,24 +334,39 @@ void main() {
   function render() {
     const c = meta.centres_mm;
     const e = meta.extent_mm;
-    gl.uniform2f(U.uRes, view.cw, view.ch);
-    gl.uniform2f(U.uOrigin, view.y0, view.z1);
-    gl.uniform1f(U.uPxmm, view.pxmm);
-    gl.uniform1f(U.uTexPxmm, meta.px_per_mm);
-    gl.uniform4f(U.uExtent, e.y[0], e.y[1], e.z[0], e.z[1]);
-    gl.uniform1fv(U.uLod, c.map((x) => Math.min(Math.abs(x - focus) / 24 * 1.6, 3)));
-    gl.uniform1fv(U.uW, c.map((x) => 0.12 + 0.88 * Math.exp(-(((x - focus) / 22) ** 2))));   // as in tools/fibregraph_hero.py
-    gl.uniform3f(U.uLight, light[0], light[1], meta.light.r);
-    gl.uniform1f(U.uTime, clock);
-    gl.uniform2f(U.uNoiseSize, noise.w, noise.h);
-    gl.uniform1f(U.uCell, view.dpr);
-    gl.uniform2f(U.uFade, fade[0], fade[1]);
-    gl.uniform4fv(U.uBox0, boxes[0]);
-    gl.uniform4fv(U.uBox1, boxes[1]);
-    gl.uniform1f(U.uFeather, 96 * view.dpr);
-    gl.uniform1f(U.uGain, gain);
-    gl.uniform3fv(U.uGround, ground);
-    gl.uniform3fv(U.uInk, ink);
+    // 1. tone, only when something it depends on has changed
+    const key = [focus.toFixed(3), light[0].toFixed(3), light[1].toFixed(3), gain.toFixed(4), view.cw, view.ch, fade[0], fade[1], boxes.join()].join("|");
+    if (key !== tone.key) {
+      tone.key = key;
+      gl.useProgram(progTone);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, tone.fbo);
+      gl.viewport(0, 0, tone.w, tone.h);
+      gl.uniform2f(UT.uRes, view.cw, view.ch);
+      gl.uniform2f(UT.uToneSize, tone.w, tone.h);
+      gl.uniform2f(UT.uOrigin, view.y0, view.z1);
+      gl.uniform1f(UT.uPxmm, view.pxmm);
+      gl.uniform1f(UT.uTexPxmm, meta.px_per_mm);
+      gl.uniform4f(UT.uExtent, e.y[0], e.y[1], e.z[0], e.z[1]);
+      gl.uniform1fv(UT.uLod, c.map((x) => Math.min(Math.abs(x - focus) / 24 * 1.6, 3)));
+      gl.uniform1fv(UT.uW, c.map((x) => 0.12 + 0.88 * Math.exp(-(((x - focus) / 22) ** 2))));   // as in tools/fibregraph_hero.py
+      gl.uniform3f(UT.uLight, light[0], light[1], meta.light.r);
+      gl.uniform2f(UT.uFade, fade[0], fade[1]);
+      gl.uniform4fv(UT.uBox0, boxes[0]);
+      gl.uniform4fv(UT.uBox1, boxes[1]);
+      gl.uniform1f(UT.uFeather, 96 * view.dpr);
+      gl.uniform1f(UT.uGain, gain);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    // 2. grain, per device pixel
+    gl.useProgram(progGrain);
+    gl.viewport(0, 0, view.cw, view.ch);
+    gl.uniform2f(UG.uRes, view.cw, view.ch);
+    gl.uniform2f(UG.uNoiseSize, noise.w, noise.h);
+    gl.uniform1f(UG.uTime, clock);
+    gl.uniform1f(UG.uCell, view.dpr);
+    gl.uniform3fv(UG.uGround, ground);
+    gl.uniform3fv(UG.uInk, ink);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -360,7 +405,8 @@ void main() {
       refreshNoise(clock);
       dirty = true;
     }
-    if (dirty) { dirty = false; render(); updateReadout(); }
+    // at most 30 frames a second: the grain fades over half a second, so more frames add cost, not smoothness
+    if (dirty && t - lastDraw >= 32) { dirty = false; lastDraw = t; render(); updateReadout(); }
   }
 
   function setPaused(p) {
@@ -422,7 +468,6 @@ void main() {
       await texture(0, ia, true);
       await texture(1, ib, true);
     } catch (e) { console.warn("FibreGraph hero:", e); fallback(); go(); return; }
-    gl.uniform1i(U.tA, 0); gl.uniform1i(U.tB, 1); gl.uniform1i(U.tNoise, 2); gl.uniform1i(U.tPhase, 3);
     texAt = performance.now();
     ready = true;
     layout();
