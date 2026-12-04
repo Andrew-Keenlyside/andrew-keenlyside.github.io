@@ -4,7 +4,8 @@ Cropped compositions, a few bold strands over a faint mass, density glow, tone m
 depth from the third axis, nodes only at strand ends (the mood board's version 3 studies).
 
 Usage: python tools/fibregraph_plates.py TRK OUTDIR [trunk arc dome]
-Writes per plate: <name>-dark.jpg and/or <name>-light.jpg (the arc at 2880 px, with
+Writes per plate: <name>-strands.json (the bold strands and nodes, for the trace when it appears),
+<name>-dark.jpg and/or <name>-light.jpg (the arc at 2880 px, with
 the live hero's grain so the two match, plus arc-tone.webp, from which the page draws that grain at
 the screen's own pixels; the others at render size with clumped stipple). Set PALETTE=site for the plain site
 greys; the default is the page's paper and night.
@@ -180,6 +181,33 @@ def hero_grain(T, seed, grain=0.64, smin=0.45):
 HERO_GRAIN = {"arc": dict(width=2880, grain=0.5, smin=0.6)}
 
 
+def export_strands(name, W, H, strands, axes, crop, widths, nodes):
+    """The bold strands and nodes as drawn into the plate, in its pixels (OUTDIR/<name>-strands.json), so
+    fibregraph/page.js can trace them on top of the image when the plate first appears."""
+    def simplify(q, tol=0.4):
+        keep = np.zeros(len(q), bool); keep[[0, -1]] = True
+        stack = [(0, len(q) - 1)]
+        while stack:
+            a, b = stack.pop()
+            if b <= a + 1:
+                continue
+            seg = q[b] - q[a]; Ln = np.hypot(*seg) + 1e-9
+            d = np.abs(seg[0] * (q[a + 1:b, 1] - q[a, 1]) - seg[1] * (q[a + 1:b, 0] - q[a, 0])) / Ln
+            i = int(np.argmax(d))
+            if d[i] > tol:
+                keep[a + 1 + i] = True; stack += [(a, a + 1 + i), (a + 1 + i, b)]
+        return q[keep]
+    PT = 100 / 72                                   # matplotlib line widths are points, at 100 dpi
+    out = {"w": W, "h": H, "strands": [], "nodes": []}
+    for s_, lw in zip(strands, widths):
+        q = simplify(to_px(s_[:, list(axes)], crop, W, H).astype(np.float64))
+        out["strands"].append({"w": round(lw * PT, 2), "p": [[round(float(x), 1), round(float(y), 1)] for x, y in q]})
+    for (x, y, kind, size) in nodes:
+        out["nodes"].append({"x": round(float(x), 1), "y": round(float(y), 1), "kind": kind, "r": round(float(size), 2),
+                             "ring": round(2.0 * PT, 2) if kind == "ring" else round(1.8 * PT, 2), "halo": round(1.0 * PT, 2)})
+    json.dump(out, open(f"{OUT}/{name}-strands.json", "w"), separators=(",", ":"))
+
+
 def compose(name, W, H, axes, depth_axis, near_is_less, crop, mass, strands_from, light, k_tone,
             strand_n=14, min_len=40, max_tort=1.35, sep=2.5, node_k=9, prefer=None, ground=0.10,
             variants=("dark", "light"), seed=0):
@@ -200,6 +228,7 @@ def compose(name, W, H, axes, depth_axis, near_is_less, crop, mass, strands_from
     nodes = place_nodes(strands, axes, crop, W, H, node_k, seed)
     widths = list(np.linspace(2.6, 1.3, len(strands)))
     M = strand_layer(W, H, strands, axes, crop, "black", widths, nodes)
+    export_strands(name, W, H, strands, axes, crop, widths, nodes)
     T = T + 0.35 * gaussian_filter(M, 5)          # strands glow a little
     if name in HERO_GRAIN:                         # the live hero's grain, one random value per output pixel
         g = HERO_GRAIN[name]; tw = g["width"]; th = int(round(H * tw / W))

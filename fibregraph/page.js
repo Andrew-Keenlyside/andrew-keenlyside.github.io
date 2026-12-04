@@ -201,3 +201,60 @@ void main() {
   });
 })();
 
+// The image cards appear once, the first time each comes into view, as the hero does: their bold strands
+// trace on the bare ground, then the image develops behind them and its readouts follow. The traced
+// lines lie exactly on the strands drawn into the image (img/*-strands.json, from
+// tools/fibregraph_plates.py). Captions stay readable throughout. Reduced motion or no script: the
+// cards simply stand.
+(() => {
+  "use strict";
+  const cards = [...document.querySelectorAll(".fg-img[data-strands]")];
+  if (!cards.length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const node = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.append(e); return e; };
+  const state = new Map();
+  cards.forEach((el) => {
+    el.classList.add("fg-pending");
+    state.set(el, { data: null, seen: false, done: false });
+  });
+  function build(el, d) {
+    const svg = node("svg", { class: "fg-trace", viewBox: `0 0 ${d.w} ${d.h}`, preserveAspectRatio: "none", "aria-hidden": "true" }, el);
+    el.insertBefore(svg, el.querySelector(".fg-scale"));
+    const g = node("g", {}, svg);
+    d.strands.forEach((st, i) => node("path", { d: "M" + st.p.map((q) => q.join(" ")).join(" L"), "stroke-width": st.w, pathLength: 1, style: `--i:${i}` }, g));
+    d.nodes.forEach((n, i) => {
+      const at = (cls, r, sw) => node("circle", { class: cls, cx: n.x, cy: n.y, r, "stroke-width": sw ?? 0, style: `--i:${i}` }, g);
+      if (n.kind === "dot") at("dot", n.r);
+      if (n.kind === "ring") at("ring", n.r, n.ring);
+      if (n.kind === "target") { at("dot", n.r * 0.32); at("ring", n.r, n.ring); at("halo", n.r * 1.7, n.halo); }
+    });
+    return svg;
+  }
+  function appear(el) {
+    const s = state.get(el);
+    if (s.done || !s.seen) return;
+    if (!s.data) { if (s.data === false) { s.done = true; el.classList.remove("fg-pending"); } return; }
+    s.done = true;
+    const svg = build(el, s.data);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      svg.classList.add("on");                       // 1. the strands trace
+      el.classList.add("fg-appear");                 // 2. the image and readouts develop (delayed in CSS)
+      el.classList.remove("fg-pending");
+    }));
+  }
+  // fetch each card's strands as it nears the screen; play when a third of it is in view
+  const near = new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.isIntersecting) return;
+    near.unobserve(e.target);
+    const s = state.get(e.target);
+    fetch(e.target.dataset.strands).then((r) => r.json()).then((d) => { s.data = d; }, () => { s.data = false; }).then(() => appear(e.target));
+  }), { rootMargin: "600px 0px" });
+  const seen = new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.isIntersecting) return;
+    seen.unobserve(e.target);
+    state.get(e.target).seen = true;
+    appear(e.target);
+  }), { threshold: 0.3 });
+  cards.forEach((el) => { near.observe(el); seen.observe(el); });
+})();
+
