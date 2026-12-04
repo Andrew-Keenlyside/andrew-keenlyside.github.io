@@ -69,10 +69,11 @@ main > section.fg-statement { padding-top: clamp(4rem, 8vw, 6.5rem); align-items
   .fg-hud2 .tr { display: none; }
 }
 
-/* with JS, page.js swaps the pattern above for one random noise image the size of the window, laid
-   behind the content: body and the sticky top bar share it (fixed), images cover it */
+/* with JS, page.js swaps the pattern above for one random noise image the size of the window, on a fixed
+   layer behind the content (composited: no repaint while scrolling); images cover it */
 html.fg-js body::after { display: none; }
-html.fg-js body, html.fg-js .top { background-image: var(--fg-grain); background-attachment: fixed; background-repeat: repeat; background-position: 0 0; }
+.fg-grain-layer { position: fixed; inset: 0; z-index: -1; pointer-events: none; background-image: var(--fg-grain); background-position: 0 0; }
+html.fg-js .top { background-image: var(--fg-grain); background-position: 0 0; }   /* sticky at the window's top left */
 
 /* the dealt moment: the statement rests in grey (4.3:1 in both themes) and turns to ink word by word */
 .fg-wh .fg-w { color: var(--wh-rest); transition: color 200ms linear; }

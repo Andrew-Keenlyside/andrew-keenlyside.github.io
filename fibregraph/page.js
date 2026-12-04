@@ -1,6 +1,6 @@
-// FibreGraph page: the background grain. One static random noise image the size of the window,
-// laid behind the content (body and the sticky top bar share it, fixed to the window, so it lines
-// up across them). Images and the hero sit on top and keep only their own grain. Nothing moves.
+// FibreGraph page: the background grain. One static random noise image the size of the window, on a
+// fixed layer behind the content; the sticky top bar carries the same image from the window's corner, so
+// they line up. Images and the hero sit on top and keep only their own grain. Nothing moves.
 (() => {
   "use strict";
 
@@ -10,6 +10,11 @@
     return a;
   }
 
+  // a fixed layer behind the content, which the browser composites: no repaint while scrolling (a fixed
+  // background-attachment repaints the whole window every frame)
+  const layer = document.createElement("div");
+  layer.className = "fg-grain-layer";
+  layer.setAttribute("aria-hidden", "true");
   let url = null, size = [0, 0], alpha = -1;
   function paint() {
     const w = Math.ceil(window.innerWidth), h = Math.ceil(window.innerHeight);
@@ -28,6 +33,7 @@
       url = URL.createObjectURL(b);
       document.documentElement.style.setProperty("--fg-grain", `url(${url})`);
       document.documentElement.classList.add("fg-js");
+      if (!layer.isConnected) document.body.prepend(layer);
     });
   }
   paint();
@@ -365,16 +371,24 @@ void main() {
     ".pubs > li", ".fg-plate figcaption", ".fg-band figcaption",
   ].join(","))];
   if (!blocks.length) return;
-  const LEVELS = 24;
-  // fractal noise (about one CSS pixel per grain) into alpha, then a steep ramp at the step's cut-off:
-  // step k shows the pixels whose noise is above it, so each step adds pixels to those already shown
+  const LEVELS = 24, S = 256;
+  // one random noise tile (one value per CSS pixel), read by every step's filter; step k shows the pixels
+  // whose value is above its cut-off, so each step adds pixels to those already shown. Text that has not
+  // started is made invisible instead (no filter work); finished text has no filter at all.
+  const rnd = new Uint8Array(S * S * 4);
+  for (let o = 0; o < rnd.length; o += 65536) crypto.getRandomValues(rnd.subarray(o, o + 65536));
+  for (let q = 3; q < rnd.length; q += 4) rnd[q] = 255;
+  const c = document.createElement("canvas"); c.width = c.height = S;
+  c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rnd.buffer), S, S), 0, 0);
+  const tile = c.toDataURL("image/png");
   let defs = "";
-  for (let k = 0; k < LEVELS; k++) {
-    const cut = 0.78 - 0.56 * (k / (LEVELS - 1));
-    defs += `<filter id="fg-dissolve-${k}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed="7" result="n"/>
+  for (let k = 1; k < LEVELS; k++) {
+    const cut = 1 - k / LEVELS;
+    defs += `<filter id="fg-dissolve-${k}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB" primitiveUnits="userSpaceOnUse">
+      <feImage href="${tile}" x="0" y="0" width="${S}" height="${S}" preserveAspectRatio="none" result="t"/>
+      <feTile in="t" result="n"/>
       <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0" result="a"/>
-      <feComponentTransfer in="a" result="m"><feFuncA type="linear" slope="30" intercept="${(-30 * cut + 0.5).toFixed(3)}"/></feComponentTransfer>
+      <feComponentTransfer in="a" result="m"><feFuncA type="discrete" tableValues="${Array.from({ length: 64 }, (_, i) => (i / 64 >= cut ? 1 : 0)).join(" ")}"/></feComponentTransfer>
       <feComposite in="SourceGraphic" in2="m" operator="in"/></filter>`;
   }
   const holder = document.createElement("div");
@@ -386,7 +400,8 @@ void main() {
   const set = (el, k) => {
     if (state.get(el) === k) return;
     state.set(el, k);
-    el.style.filter = k >= LEVELS ? "" : `url(#fg-dissolve-${k})`;
+    el.style.opacity = k === 0 ? "0" : "";
+    el.style.filter = k === 0 || k >= LEVELS ? "" : `url(#fg-dissolve-${k})`;
   };
   const update = () => {
     const vh = window.innerHeight;

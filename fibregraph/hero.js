@@ -144,7 +144,7 @@ void main() {
   gl.useProgram(progTone); gl.uniform1i(UT.tA, 0); gl.uniform1i(UT.tB, 1);
   gl.useProgram(progGrain); gl.uniform1i(UG.tNoise, 2); gl.uniform1i(UG.tPhase, 3); gl.uniform1i(UG.tTone, 4);
   // the tone pass draws into this (unit 4), one texel per CSS pixel
-  const tone = { tex: gl.createTexture(), fbo: gl.createFramebuffer(), w: 0, h: 0, key: "" };
+  const tone = { tex: gl.createTexture(), fbo: gl.createFramebuffer(), w: 0, h: 0, key: "", at: 0 };
   function makeTone(w, h) {
     tone.w = w; tone.h = h; tone.key = "";
     gl.activeTexture(gl.TEXTURE4);
@@ -248,7 +248,12 @@ void main() {
   // ---------- layout: frame the view, then place everything that sits on it ----------
   function layout() {
     const r = stage.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // canvas pixels per CSS pixel. The grain is one value per CSS pixel, so on a whole-number pixel ratio
+    // (2x, 3x) the canvas is drawn at CSS-pixel size and enlarged with crisp nearest-pixel scaling: the same
+    // picture for a quarter of the work. In-between ratios (1.25, 1.5) keep device resolution.
+    const ratio = window.devicePixelRatio || 1;
+    const dpr = Number.isInteger(ratio) ? 1 : Math.min(ratio, 2);
+    canvas.style.imageRendering = dpr === 1 && ratio > 1 ? "pixelated" : "";
     const cw = Math.max(1, Math.round(r.width * dpr)), ch = Math.max(1, Math.round(r.height * dpr));
     canvas.width = cw; canvas.height = ch;
     gl.viewport(0, 0, cw, ch);
@@ -333,8 +338,12 @@ void main() {
     const c = meta.centres_mm;
     const e = meta.extent_mm;
     // 1. tone, only when something it depends on has changed
-    const key = [focus.toFixed(3), light[0].toFixed(3), light[1].toFixed(3), gain.toFixed(4), view.cw, view.ch, fade[0], fade[1], boxes.join()].join("|");
-    if (key !== tone.key) {
+    // focus and light move slowly, so the tone is redrawn only when one has moved enough to show, and at
+    // most 15 times a second (the grain still changes at 30)
+    const key = [(focus * 4).toFixed(0), (light[0] * 10).toFixed(0), (light[1] * 10).toFixed(0), gain.toFixed(3), view.cw, view.ch, fade[0], fade[1], boxes.join()].join("|");
+    const now = performance.now();
+    if (key !== tone.key && (now - tone.at > 64 || gain < 1 || tone.key === "")) {
+      tone.at = now;
       tone.key = key;
       gl.useProgram(progTone);
       gl.bindFramebuffer(gl.FRAMEBUFFER, tone.fbo);
