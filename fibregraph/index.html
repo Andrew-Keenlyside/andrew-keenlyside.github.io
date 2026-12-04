@@ -17,8 +17,10 @@
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="../assets/fonts/SchibstedGrotesk-normal-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/GeistMono-normal-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="hero/tone.webp" as="image" type="image/webp">
 <link rel="stylesheet" href="../css/fonts.css">
 <link rel="stylesheet" href="../css/site.css">
+<link rel="stylesheet" href="hero.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -38,7 +40,7 @@
 
 <main id="main">
 
-<section class="hero" id="top" aria-labelledby="name">
+<section class="hero fg-hero" id="top" aria-labelledby="name">
   <div class="hero-text">
     <h1 id="name" class="logo"><img class="logo-light" src="../assets/logo/fibregraph-wordmark-on-light.svg" alt="FibreGraph" width="427" height="162"><img class="logo-dark" src="../assets/logo/fibregraph-wordmark-on-dark.svg" alt="" width="427" height="162"></h1>
     <p class="lede">Whole-brain structural connectivity in terabyte-scale synchrotron imaging of the human brain.</p>
@@ -48,71 +50,20 @@
     </p>
   </div>
 
-  <figure class="field" id="field" data-src="../assets/ascii/fibregraph.json" data-start="24">
-    <pre class="ascii" id="hero-ascii" aria-hidden="true"><!--ascii:fibregraph-->
-
-
-
-
-
-
-                                                     :        :;;:
-                                     ::     :::::,.:;--:     :;;;,
-                                 :;;-=+-;  ,-**==;,=+**=;,  :--;,    .,,,         ,:::
-                               :-+*xOO%O*-, :+O%x**xO%Ox+-.:=++=:   ,;==-:      :-=+*=;,
-                              ,;+O#%xox#%*-, ;+O#%%##Oxo=;.:=oOO*=;-+*oxo+-.  ,;=*x%O+;,
-                               ;+%#x=;-o%x+-,.-*###%o+=--:  .:=o%%O%%#%x*=:,,.:=+o%@O*+=-:
-                         ,:--:.;+xo+-::=Ox+-,,=*##@%+=::,. ,;+ox%####%O+-::;;:;=+x#@@##Oo=;,
-                       :;-+xO*--=+=-;,,-xO+-,:=O##@#x+-,,. .:;--=*%@@@#+;,;--;;=x%#@@@#O*=-;:-=-:,
-                     ,;-+oO%%#%Oo*+=-;:=OO+;:-x@@@@@@%o+=:.,;;::,:-x@@@#+;-+xo*xO###%x+===+*x%O*-:
-                    ,;=*O%%###@@@@##%Oxxxxx+=o@#@#%x+-;::,.,-*+=-=*OOOO%%**%@%xoxO%#%%%%#@@@#Oo+;,
-                    :-+x%#@@#%%@##%%OooooxOOOoxxOxo;,.......,:*OOxxo*oo**ooxxO%OxxxO%######x**+-,.,:
-                    ,;=+o%#@@##%Oxxxo*oxOxo*++**+o*-;;=+=,. .,;Oxxoo**o*++=++*oO%%OxO%%%#%*+++=:.,-+-:
-                 :-;.,;=+*oO%%%%%OxxxOxxo*oo*+*ooooO%#Ox*,...;xx%xxxxxo**oo*+++*oO%OxxOxo*+++=-,.:+xx-,
-                ,;*o-:.,;-==+*%%OxxO%Oo**oxx*xxxxOO%#%*=;, ..:-+%%%%%OxOxxxx*+==+*oO%#O-;---;:,:;=x%o-:
-                :=oOOxo+;,,,;=*xxxO%x*+*oxOOoo+=- +oxO%%%OooO%#%%Oo*=--+xxOxo++++**xO#@x-,...:=o%##o=;:
-                :=o%Oo*+;,  ,=xOx%%O****oxOOxo-:      +*****ooo*     ,:=O%%xo**oxxx%#@@@#O*-;:;=o%#Oo*-:
-               :-*O%o=::,;-*x%%%#@@#Oo*oox%##O;,.                    ,:=O%#%xxxOOOOO%#@@@%%#%x*=--+o%O=:
-                ;+%#ooxO%###%xooooooxxoooO%%+==:,.                  .:-oxx%OO%Oxo++++ox#@#OO%###OxooO%o-:
-                -*%####%Oo=;;-=+++-::-+oxO*oo%%x-:,                ;-+oO%xoxx%Oo-:,...,;*Ox++*oO%##@@%x=:
-               :-*O%%x*=;:::;;:;:,...,=o=;-%#%#%o*+==:           :;--+oxxxx---+x=,.     :=**++=--+x%%Ox=:
-               -+xxo*+-:.....   ..,,.,**-;;=%%%Oo*=-;;:         ,,,:--*xOxx;-;=+o=:....  ,:::;-;:::;;--;:
-               ;;;;::,     ..  ,:::,:*o-=-:;+*OOx*=;::,:       ...,:;=oxx*=+;;-=*o=::::,,.  ...    .,,,,
-               :-----=+*+=;,  .;=+==*o=--=-==+x%xx+-;;,;.     .,.,:-=+xOo====;-==o****=:,  ,-++;,.:=*o*=:
-              :=*xO%%%%%%x*;  .;*ox*=+--:=++o**O%Oo+=-;:.     ,;:;-=+xO%*++*+=-==*=*=:,.   .:+O%o*oO%#%O;:
-              ;+*xOOO#@O=::   .:-;=+=+--;+*ooox%##%o*+-,      :;-=*oO%##xo*o**==-+=++;:..  .;*O@@#%xxOO*=:
-              -=++=-*oO#%+,     .;:*-o-;-++oo*xO##@#xo*-,    ,;=***%###%x*+o++==+xox+::,.;.:o#%Oo*+;:;;::
-              ;----:,,:-*O*,     ;-ox%+-===-;-*x%##%Ox*-;::  ::=+o%@%Oxxo+;-=++=*%#O+;.  ,-O#x+-:,..,::::,
-                  ,,,,,,:+#x-,,,;o%#%*=*+;::::,:;;O%Oo+: :,    ;*x##o,.,,:;;;;;++x#@#xo**o#%*-,   .:-=*+-:
-                ,,::;=+ox%%#%Oxx%@@@%%*;,, -:  :,.;oOOo=       =x%x+,,:;;::  -:::+O#@@@@###%+--=+**xxOx=;:
-               :;+*oOOxxxx%%##@#####o=-;-;:;  ;:,   +**-       =oo+  ,:::;=+;;:;:-  *#@#%%%####%Oxo+--=-:,
-               :;+*+=-;:=o#%####%Oo:+==;-:;;=-;,,               +   ;:;;;;==;;;;-=*  o%OO%%#%*=-;::   ::
-               ,:;**===+o%%%##%Ooxx;;;**=;:;-==-;;                   ;-+***+++**xo: *x=;=*x##Oo*+=-;:
-                 ,:=++**+=+%@O+;,-*O*+=oxxooxOx=;:                     -+xOOO%%OxooxO+; :-+*%%%%Oxo+-:
-                  ,,,,,,;=O@O+; .;=x%Oo++o%##%*=;                       ;-+oxx*;;;+xOo=-:,-*Ox+-;:::,
-                    ,:-+x%%%*=, .:-+OOo=:,:-+++;                          ;==- .,;=+*xo+-:-+o=-:,.
-                  ,:;+oxx*+oo=;,.,;=*oo*+-:,                                     ,,::;-=-::;;;:,,
-                   ;;-=+=;;;--;, .:;--;;;;;:                                      .,,,,,,
-                     :::::::,,      .,,::::
-
-
-
-
-
-
-
-
-
-
-
-
-
-<!--/ascii:fibregraph--></pre>
+  <figure class="field fg-field" id="fg-field" data-base="hero/" data-start="6">
+    <div class="fg-stage" id="fg-stage">
+      <canvas id="fg-canvas" aria-hidden="true"></canvas>
+      <svg id="fg-strands" aria-hidden="true" viewBox="0 0 960 529" preserveAspectRatio="xMaxYMid slice"></svg>
+      <noscript><picture><source srcset="hero/static-dark.jpg" media="(prefers-color-scheme: dark)"><img class="fg-static" src="hero/static-light.jpg" alt=""></picture></noscript>
+      <span class="fg-hud fg-coord" id="fg-coord" aria-hidden="true">x &minus;31.6 mm</span>
+      <span class="fg-hud fg-bar" id="fg-bar" aria-hidden="true"><i></i>20 mm</span>
+      <span class="fg-hud fg-orient" aria-hidden="true"><span></span><span>S</span><span></span><span>P</span><b></b><span>A</span><span></span><span>I</span><span></span></span>
+    </div>
     <figcaption class="readout">
-      <span class="ro-label">Whole human brain, donor S-21-46, coronal slices from front to back. HiP-CT, ESRF BM18, 19.57&nbsp;µm voxels, shown at 313&nbsp;µm.</span>
+      <span class="ro-label">Streamlines from FibreGraph in donor S-21-46, seen from the left: a 12&nbsp;mm slab, with the rest of the brain faint behind it. 50&nbsp;&micro;m run, MNI152 space. Move the pointer to move the light.</span>
       <span class="ro-controls">
-        <label class="slice" for="slice">slice <output id="slice-out">25</output>/<span id="slice-of">48</span>
-          <input id="slice" type="range" min="0" max="47" value="24" step="1" aria-label="Brain slice, front to back">
+        <label class="slice" for="slice">x <output id="slice-out">&minus;31.6</output>&nbsp;mm
+          <input id="slice" type="range" min="0" max="23" value="6" step="1" aria-label="Slab position, left to right">
         </label>
         <button class="pause" id="pause" type="button" aria-pressed="false">pause</button>
       </span>
@@ -184,9 +135,10 @@
 </main>
 
 <footer class="foot">
-  <p>The brain is public HiP-CT data from the <a href="https://human-organ-atlas.esrf.fr">Human Organ Atlas</a> (Human Organ Atlas Collaboration; ESRF beamline BM18), donor S-21-46, <a href="https://doi.org/10.15151/ESRF-DC-2222698126">doi:10.15151/ESRF-DC-2222698126</a>, licensed <a href="https://creativecommons.org/licenses/by/4.0/">CC&nbsp;BY&nbsp;4.0</a>. Downsampled and rendered as text.</p>
+  <p>The brain is public HiP-CT data from the <a href="https://human-organ-atlas.esrf.fr">Human Organ Atlas</a> (Human Organ Atlas Collaboration; ESRF beamline BM18), donor S-21-46, <a href="https://doi.org/10.15151/ESRF-DC-2222698126">doi:10.15151/ESRF-DC-2222698126</a>, licensed <a href="https://creativecommons.org/licenses/by/4.0/">CC&nbsp;BY&nbsp;4.0</a>. The streamlines in the header were computed from it by FibreGraph at 50&nbsp;&micro;m and are drawn as stipple.</p>
 </footer>
 
 <script src="../js/site.js" defer></script>
+<script src="hero.js" defer></script>
 </body>
 </html>
