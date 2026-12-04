@@ -39,7 +39,7 @@ in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
   const FS = `#version 300 es
 precision highp float;
 uniform sampler2D tA, tB;
-uniform uint uFrame;
+uniform float uTime, uCell;
 uniform vec2 uRes, uOrigin, uFade;
 uniform vec4 uExtent, uBox0, uBox1;
 uniform vec3 uLight, uGround, uInk;
@@ -88,15 +88,14 @@ void main() {
   T *= clearOf(uBox0, fc) * clearOf(uBox1, fc);
   T = clamp(T, 0.0, 1.0);
 
-  // tone made of grain: four independent random thresholds per pixel, fresh each frame
+  // tone made of grain: one random threshold per cell (1 CSS px). Each cell draws a new value at
+  // its own random moment, about every 1.6 s, so only a few cells change in any frame: no flicker, no drift.
   float tt = pow(T, 1.15);
-  uvec2 px = uvec2(fc) * 2u;
-  float B = 0.0;
-  for (int k = 0; k < 4; k++) {
-    uvec3 h = pcg3d(uvec3(px + uvec2(uint(k & 1), uint(k >> 1)), uFrame));
-    B += float(float(h.x >> 8u) / 16777216.0 < tt);   // strict: zero tone prints nothing
-  }
-  B *= 0.25;
+  uvec2 cell = uvec2(floor(fc / uCell));
+  float phase = float(pcg3d(uvec3(cell, 7u)).x >> 8u) / 16777216.0;
+  uint epoch = uint(floor(uTime / 1.6 + phase));
+  float n = float(pcg3d(uvec3(cell, epoch)).y >> 8u) / 16777216.0;
+  float B = float(n < tt);   // strict: zero tone prints nothing
   float ink = clamp(0.72 * B + 0.28 * T, 0.0, 1.0);
   colour = vec4(mix(uGround, uInk, ink), 1.0);
 }`;
@@ -123,7 +122,7 @@ void main() {
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const U = {};
-  for (const n of ["tA", "tB", "uFrame", "uRes", "uOrigin", "uFade", "uExtent", "uBox0", "uBox1",
+  for (const n of ["tA", "tB", "uTime", "uCell", "uRes", "uOrigin", "uFade", "uExtent", "uBox0", "uBox1",
     "uLight", "uGround", "uInk", "uPxmm", "uTexPxmm", "uFeather", "uLod", "uW"]) U[n] = gl.getUniformLocation(prog, n);
 
   async function texture(unit, url, mip) {
@@ -160,7 +159,7 @@ void main() {
   let view = { cw: 1, ch: 1, dpr: 1, pxmm: 1, y0: 0, z1: 0 };   // device px; mm at the top-left corner
   let fade = [0, 0];
   let boxes = [[-9, -9, -9, -9], [-9, -9, -9, -9]];
-  let frame = 1, lastBoil = 0;
+  let clock = 0;
   let ground = [0.9, 0.9, 0.9], ink = [0.07, 0.07, 0.07];
   let dirty = true, last = 0, ready = false, drawn = false;
   const FMIN = -60, FMAX = 60;
@@ -245,7 +244,8 @@ void main() {
     gl.uniform1fv(U.uLod, c.map((x) => Math.min(Math.abs(x - focus) / 24 * 1.6, 3)));
     gl.uniform1fv(U.uW, c.map((x) => 0.12 + 0.88 * Math.exp(-(((x - focus) / 22) ** 2))));   // as in tools/fibregraph_hero.py
     gl.uniform3f(U.uLight, light[0], light[1], meta.light.r);
-    gl.uniform1ui(U.uFrame, frame);
+    gl.uniform1f(U.uTime, clock);
+    gl.uniform1f(U.uCell, view.dpr);
     gl.uniform2f(U.uFade, fade[0], fade[1]);
     gl.uniform4fv(U.uBox0, boxes[0]);
     gl.uniform4fv(U.uBox1, boxes[1]);
@@ -267,7 +267,7 @@ void main() {
     const dt = Math.min(0.1, (t - (last || t)) / 1000);
     last = t;
     if (!paused) {
-      focus += dir * dt * 5;                       // the plane of focus moves 5 mm a second
+      focus += dir * dt * 10;                      // the plane of focus moves 10 mm a second
       if (focus >= FMAX) { focus = FMAX; dir = -1; }
       if (focus <= FMIN) { focus = FMIN; dir = 1; }
       dirty = true;
@@ -278,8 +278,8 @@ void main() {
     const k = reduce.matches ? 1 : Math.min(1, dt * 1.5);
     const ny = light[0] + (target[0] - light[0]) * k, nz = light[1] + (target[1] - light[1]) * k;
     if (Math.abs(ny - light[0]) + Math.abs(nz - light[1]) > 0.01) { light = [ny, nz]; dirty = true; }
-    // fresh grain ten times a second: a new random seed, never a moved copy of the old grain
-    if (!reduce.matches && t - lastBoil > 100) { lastBoil = t; frame = (Math.random() * 4294967295) >>> 0; dirty = true; }
+    // the grain changes cell by cell (see the shader), so it needs a frame whenever time moves on
+    if (!reduce.matches) { clock = (t / 1000) % 3600; dirty = true; }
     if (dirty) { dirty = false; render(); updateReadout(); }
   }
 
@@ -341,8 +341,7 @@ void main() {
   init();
 })();
 
-// Still plates: a faint grain that changes like film, not a sliding pattern. Six independent
-// random tiles are made once; the visible plates switch between them in random order.
+// Still plates: a faint grain that slowly crossfades between independent random tiles (never slides).
 (() => {
   "use strict";
   const plates = [...document.querySelectorAll(".fg-img")];
@@ -359,20 +358,22 @@ void main() {
     ctx.putImageData(img, 0, 0);
     tiles.push(`url(${c.toDataURL("image/png")})`);
   }
-  const visible = new Set();
-  const cur = new Map();
-  const pick = (el) => {
-    let k;
-    do { k = Math.floor(Math.random() * N); } while (k === cur.get(el) && N > 1);
-    cur.set(el, k);
-    el.style.setProperty("--fg-noise", tiles[k]);
-    el.style.setProperty("--fg-noise-pos", `${Math.floor(Math.random() * S)}px ${Math.floor(Math.random() * S)}px`);
+  const rnd = (n) => Math.floor(Math.random() * n);
+  const set = (el, layer) => {
+    el.style.setProperty(`--fg-noise-${layer}`, tiles[rnd(N)]);
+    el.style.setProperty(`--fg-noise-${layer}-pos`, `${rnd(S)}px ${rnd(S)}px`);
   };
-  plates.forEach(pick);
+  plates.forEach((el) => { set(el, "a"); set(el, "b"); });
+  const visible = new Set();
   const io = new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? visible.add(e.target) : visible.delete(e.target))));
   plates.forEach((p) => io.observe(p));
+  // every 1.4 s: refill the hidden layer with a new tile, then fade it in over the shown one
   setInterval(() => {
     if (reduce.matches || document.hidden) return;
-    visible.forEach(pick);
-  }, 110);
+    visible.forEach((el) => {
+      const showingB = el.classList.contains("fg-b");
+      set(el, showingB ? "a" : "b");
+      el.classList.toggle("fg-b", !showingB);
+    });
+  }, 1400);
 })();

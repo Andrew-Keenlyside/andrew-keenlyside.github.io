@@ -88,9 +88,14 @@
   .fg-trunk { max-width: 24rem; margin-top: 1rem; }
 }
 
-/* a very faint grain on the still plates; hero.js swaps it between independent random tiles (never slides it) */
+/* a very faint grain on the still plates: two random layers that hero.js crossfades slowly (never slides) */
 .fg-img { overflow: hidden; }
-.fg-img::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.12; mix-blend-mode: overlay;
-  background-image: var(--fg-noise, none); background-position: var(--fg-noise-pos, 0 0); background-size: 384px 384px;
+.fg-img::before, .fg-img::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: overlay; background-size: 384px 384px;
+  transition: opacity 1.2s linear;
 }
+.fg-img::before { background-image: var(--fg-noise-a, none); background-position: var(--fg-noise-a-pos, 0 0); opacity: 0.14; }
+.fg-img::after { background-image: var(--fg-noise-b, none); background-position: var(--fg-noise-b-pos, 0 0); opacity: 0; }
+.fg-img.fg-b::before { opacity: 0; }
+.fg-img.fg-b::after { opacity: 0.14; }
+@media (prefers-reduced-motion: reduce) { .fg-img::before, .fg-img::after { transition: none; } }
