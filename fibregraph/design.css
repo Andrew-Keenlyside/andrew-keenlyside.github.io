@@ -11,18 +11,21 @@
   --paper: #edeae3;       /* fixed, for plates that stay paper in both themes */
   --night: #0d0e10;       /* fixed, for the band that stays night in both themes */
   --thread: #f4f1ea;
+  --print-ink: #16161a;   /* fixed, ink on the paper plate */
+  --glow: 0;
   --grain: 0.07;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.05;
+    --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.06; --glow: 0.07;
   }
 }
 :root[data-theme="dark"] {
-  --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.05;
+  --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.06; --glow: 0.07;
 }
 
-/* grain over the whole page; it stays still (a moving overlay reads as the page swaying) */
+/* grain over the whole page; it stays still (a moving overlay reads as the page swaying).
+   With JS, page.js replaces this pattern with a random noise image the size of the window. */
 body::after {
   content: ""; position: fixed; inset: 0; z-index: 20; pointer-events: none; opacity: var(--grain);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.2 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -67,3 +70,10 @@ main > section.fg-statement { padding-top: clamp(4rem, 8vw, 6.5rem); align-items
   .fg-facts { grid-column: 1 !important; }
   .fg-hud2 .tr { display: none; }
 }
+
+html.fg-js body::after { display: none; }
+.fg-grain { position: fixed; left: 0; top: 0; z-index: 20; pointer-events: none; opacity: var(--grain); }
+
+/* dark theme: a faint light from each image's own density, spilling onto the page (page.js places it) */
+.fg-glow-layer { position: absolute; left: 0; top: 0; width: 100%; z-index: -1; pointer-events: none; overflow: hidden; }
+.fg-glow { position: absolute; background-size: 100% 100%; opacity: var(--glow); }

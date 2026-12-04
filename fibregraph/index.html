@@ -52,7 +52,7 @@
   </div>
 
   <figure class="field fg-field" id="fg-field" data-base="hero/" data-focus="-35">
-    <div class="fg-stage" id="fg-stage">
+    <div class="fg-stage" id="fg-stage" data-glow="img/glow-hero.png">
       <canvas id="fg-canvas" aria-hidden="true"></canvas>
       <svg id="fg-strands" aria-hidden="true"></svg>
       <noscript><picture><source srcset="hero/static-dark.jpg" media="(prefers-color-scheme: dark)"><img class="fg-static" src="hero/static-light.jpg" alt=""></picture></noscript>
@@ -94,7 +94,7 @@
       <div><dt>Simulation</dt><dd><b>FibreGraph-Simulation</b><span>Private until publication</span></dd></div>
     </dl>
     <figure class="fg-plate fg-trunk">
-      <div class="fg-img">
+      <div class="fg-img" data-tone="img/trunk-tone.webp" data-scheme="theme" data-glow="img/glow-trunk.png">
         <img class="fg-l" src="img/trunk-light.jpg" width="1000" height="1462" loading="lazy" decoding="async" alt="Streamlines rising from the bottom edge as a single trunk and flaring upward and outward, drawn as ink stipple, with a few bold strands">
         <img class="fg-d" src="img/trunk-dark.jpg" width="1000" height="1462" loading="lazy" decoding="async" alt="Streamlines rising from the bottom edge as a single trunk and flaring upward and outward, drawn as white stipple, with a few bold strands">
         <span class="fg-scale" style="--w:15.625%"><i></i>10&nbsp;mm</span>
@@ -123,7 +123,7 @@
 </section>
 
 <figure class="fg-band" aria-labelledby="fg-band-cap">
-  <div class="fg-img">
+  <div class="fg-img" data-tone="img/arc-tone.webp" data-scheme="night" data-glow="img/glow-arc.png">
     <img src="img/arc-dark.jpg" width="2400" height="1071" loading="lazy" decoding="async" alt="The upper half of the brain seen from the side as white stipple on black: a bright vertical haze of fibres, with bold strands sweeping in from the lower left">
     <span class="fg-scale" style="--w:11.36%"><i></i>20&nbsp;mm</span>
     <span class="fg-hud2" aria-hidden="true"><span class="tl">Sagittal &middot; upper brain</span><span class="tr">y &minus;104 &rarr; +72 mm<br>z &minus;8 &rarr; +71 mm</span><span class="br fg-orient2"><span></span><span>S</span><span></span><span>P</span><b></b><span>A</span><span></span><span>I</span><span></span></span></span>
@@ -136,7 +136,7 @@
     <h2 id="data-h">Data</h2>
   </div>
   <figure class="fg-plate fg-dome">
-    <div class="fg-img">
+    <div class="fg-img" data-tone="img/dome-tone.webp" data-scheme="paper" data-glow="img/glow-dome.png">
       <img src="img/dome-light.jpg" width="1800" height="975" loading="lazy" decoding="async" alt="The upper half of the brain seen from the front as ink stipple on paper: a dome of fibres split by the gap between the hemispheres, cut flat by the bottom edge">
       <span class="fg-scale" style="--w:13.33%"><i></i>20&nbsp;mm</span>
       <span class="fg-hud2" aria-hidden="true"><span class="tl">Coronal &middot; upper brain</span><span class="tr">x &minus;75 &rarr; +75 mm<br>z &minus;3 &rarr; +78 mm</span><span class="br fg-orient2"><span></span><span>S</span><span></span><span>L</span><b></b><span>R</span><span></span><span>I</span><span></span></span></span>
@@ -179,5 +179,6 @@
 
 <script src="../js/site.js" defer></script>
 <script src="hero.js" defer></script>
+<script src="page.js" defer></script>
 </body>
 </html>
