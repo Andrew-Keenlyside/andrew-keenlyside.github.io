@@ -351,52 +351,55 @@ void main() {
 })();
 
 // Text below the hero comes in out of noise as it rises through the bottom quarter of the screen: a
-// random dissolve, from no pixels of the text to all of them, scrubbed to the scroll and reversible. The
-// words are always in the page (a mask only hides pixels); reduced motion or no script: they stand.
+// random dissolve from none of its pixels to all of them, scrubbed to the scroll and reversible. It uses
+// 24 inline SVG filters (one fixed noise pattern, a lower cut-off at each step), so a step change is never
+// waiting on an image and never blanks the text. Contact and the footer are left alone, and at the foot
+// of the page everything stands in full, since nothing there can rise any further. The words stay in the
+// page; reduced motion or no script: they stand.
 (() => {
   "use strict";
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const blocks = [...document.querySelectorAll([
     ".fg-statement .fg-say", ".fg-statement .fg-facts > div",
-    "main > section:not(.hero):not(.fg-statement) .sec-head > *", "main > section:not(.hero) dl.grid > div",
-    ".pubs > li", "#contact .mail", "#contact .links", ".fg-plate figcaption", ".fg-band figcaption", ".foot p",
+    "main > section:not(.hero):not(.fg-statement):not(#contact) .sec-head > *", "main > section:not(.hero) dl.grid > div",
+    ".pubs > li", ".fg-plate figcaption", ".fg-band figcaption",
   ].join(","))];
   if (!blocks.length) return;
-  // 24 masks from one random image (256 px, one value per CSS pixel): mask k shows the pixels whose value
-  // is below k / 24, so each step adds new random pixels to those already shown
-  const S = 256, LEVELS = 24, masks = [];
-  const rnd = new Uint8Array(S * S);
-  for (let o = 0; o < rnd.length; o += 65536) crypto.getRandomValues(rnd.subarray(o, o + 65536));
-  const c = document.createElement("canvas"); c.width = c.height = S;
-  const ctx = c.getContext("2d");
-  const make = (k) => new Promise((res) => {
-    const img = ctx.createImageData(S, S), d = img.data, cut = (k / LEVELS) * 256;
-    for (let p = 0; p < rnd.length; p++) { d[4 * p] = d[4 * p + 1] = d[4 * p + 2] = 0; d[4 * p + 3] = rnd[p] < cut ? 255 : 0; }
-    ctx.putImageData(img, 0, 0);
-    c.toBlob((b) => res(`url(${URL.createObjectURL(b)})`));
-  });
-  Promise.all(Array.from({ length: LEVELS }, (_, k) => make(k))).then((urls) => {
-    masks.push(...urls);
-    const state = new Map(blocks.map((el) => [el, -1]));
-    const set = (el, k) => {
-      if (state.get(el) === k) return;
-      state.set(el, k);
-      const m = k >= LEVELS ? "" : masks[k];
-      el.style.maskImage = m; el.style.webkitMaskImage = m;
-      el.style.maskSize = el.style.webkitMaskSize = m ? `${S}px ${S}px` : "";
-    };
-    const update = () => {
-      const vh = window.innerHeight;
-      for (const el of blocks) {
-        const t = el.getBoundingClientRect().top;
-        const p = Math.min(1, Math.max(0, (vh - t) / (0.25 * vh)));   // 0 at the bottom edge, 1 a quarter up
-        set(el, Math.round(p * LEVELS));
-      }
-    };
-    let queued = false;
-    window.addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; update(); }); } }, { passive: true });
-    window.addEventListener("resize", update);
-    update();
-  });
+  const LEVELS = 24;
+  // fractal noise (about one CSS pixel per grain) into alpha, then a steep ramp at the step's cut-off:
+  // step k shows the pixels whose noise is above it, so each step adds pixels to those already shown
+  let defs = "";
+  for (let k = 0; k < LEVELS; k++) {
+    const cut = 0.78 - 0.56 * (k / (LEVELS - 1));
+    defs += `<filter id="fg-dissolve-${k}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0" result="a"/>
+      <feComponentTransfer in="a" result="m"><feFuncA type="linear" slope="30" intercept="${(-30 * cut + 0.5).toFixed(3)}"/></feComponentTransfer>
+      <feComposite in="SourceGraphic" in2="m" operator="in"/></filter>`;
+  }
+  const holder = document.createElement("div");
+  holder.setAttribute("aria-hidden", "true");
+  holder.style.cssText = "position:absolute;width:0;height:0;overflow:hidden";
+  holder.innerHTML = `<svg width="0" height="0" focusable="false">${defs}</svg>`;
+  document.body.append(holder);
+  const state = new Map(blocks.map((el) => [el, -1]));
+  const set = (el, k) => {
+    if (state.get(el) === k) return;
+    state.set(el, k);
+    el.style.filter = k >= LEVELS ? "" : `url(#fg-dissolve-${k})`;
+  };
+  const update = () => {
+    const vh = window.innerHeight;
+    const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+    for (const el of blocks) {
+      const t = el.getBoundingClientRect().top;
+      const p = atEnd ? 1 : Math.min(1, Math.max(0, (vh - t) / (0.25 * vh)));   // 0 at the bottom edge, 1 a quarter up
+      set(el, Math.round(p * LEVELS));
+    }
+  };
+  let queued = false;
+  window.addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; update(); }); } }, { passive: true });
+  window.addEventListener("resize", update);
+  update();
 })();
 
