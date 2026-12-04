@@ -83,7 +83,7 @@
 
 // Image cards build up out of nothing as they scroll into view, as an alternative to fading in: like a
 // progressive path-traced render, sparse samples land on the bare ground in the image's shape, fill in,
-// and their noise falls away, until the card is clean once its middle is at 35 % of the screen. Scrubbed
+// and their noise falls away, until the card is clean once half of it is in view. Scrubbed
 // to the scroll (scrolling back up takes it back towards nothing); the noise is fixed per card, so it
 // builds and resolves without boiling. Draws only while the scroll position changes.
 // The arc is drawn at the screen's own pixels from its tone (img/arc-tone.webp) with the hero's grain, so
@@ -114,10 +114,10 @@ float speckle(float I, vec2 fc) {
   vec2 suv = (floor(fc / uSpeckCell) + 0.5) / uSpeckSize;
   vec4 a = texture(tSpeck, vec3(suv, 0.0)), b = texture(tSpeck, vec3(suv, 1.0));
   vec4 c = texture(tSpeck, vec3(suv, 2.0)), d = texture(tSpeck, vec3(suv, 3.0));
-  float arrive = 0.6 * d.r;                         // this pixel's first sample
+  float arrive = 0.35 * d.r;                        // this pixel's first sample
   if (uP <= arrive) return 0.0;                     // not sampled yet: bare ground
   float lp = clamp((uP - arrive) / (1.0 - arrive), 0.0, 1.0);
-  float N = pow(2.0, 6.0 * pow(lp, 1.3));           // 1 sample at first, 64 near the end
+  float N = pow(2.0, 6.0 * pow(lp, 0.9));           // 1 sample at first, 64 near the end
   const float q = 0.1;
   float u[8] = float[8](a.r, a.g, a.b, a.a, b.r, b.g, b.b, b.a);
   float k = 0.0;
@@ -127,7 +127,7 @@ float speckle(float I, vec2 fc) {
   float rGauss = 1.0 + z * sqrt((1.0 - q) / (N * q));
   float r = max(mix(rExact, rGauss, smoothstep(8.0, 16.0, N)), 0.0);
   float stray = step(c.b, 0.06 / N) * (0.2 + 0.5 * c.a);   // a few, so the early samples keep the image's shape
-  return mix(clamp(I * r + stray, 0.0, 1.0), I, smoothstep(0.8, 1.0, lp));
+  return mix(clamp(I * r + stray, 0.0, 1.0), I, smoothstep(0.7, 1.0, lp));
 }`;
   const FS_TONE = `#version 300 es
 precision highp float;
@@ -265,11 +265,12 @@ void main() {
     return C;
   }
 
-  // how far the card has risen into view: 0 with its top at the bottom of the screen, 1 with its middle
-  // at 35 % of the screen's height (and beyond), so most of the resolving happens while it is in view
+  // how far the card has risen into view: 0 with its top at the bottom of the screen, 1 once half of it
+  // is in view (its middle at the bottom of the screen); a card taller than the screen: once its top half
+  // of a screen is in
   function progress(el) {
     const r = el.getBoundingClientRect(), vh = window.innerHeight;
-    return Math.min(1, Math.max(0, (vh - r.top) / (0.65 * vh + r.height / 2)));
+    return Math.min(1, Math.max(0, (vh - r.top) / Math.min(r.height / 2, vh / 2)));
   }
   const REVEAL = 1100;
   function update(C) {
