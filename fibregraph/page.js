@@ -210,7 +210,7 @@ void main() {
     if (tone) imgs.forEach((i) => { i.hidden = true; });
     else imgs.forEach((i) => { i.style.visibility = "hidden"; });
     el.insertBefore(canvas, imgs[imgs.length - 1].nextSibling);
-    const C = { el, gl, U, canvas, tone, imgs, prepared: false, loaded: false, p: -1, shown: -1, cw: 0, ch: 0, nw: 0, nh: 0, sw: 0, sh: 0, revealAt: 0 };
+    const C = { el, gl, U, canvas, tone, imgs, prepared: false, loaded: false, p: -1, shown: 0, cw: 0, ch: 0, nw: 0, nh: 0, sw: 0, sh: 0 };
     C.restore = () => {
       C.dead = true; canvas.remove(); el.style.aspectRatio = "";
       imgs.forEach((i) => { i.style.visibility = ""; }); jpeg(el);
@@ -244,7 +244,7 @@ void main() {
       params(gl.TEXTURE_2D, gl.NEAREST);
       C.size();
       canvas.style.visibility = "";
-      C.p = -1; update(C);
+      C.p = -1; kick();
     };
     C.load = async () => {
       if (C.loading || C.dead) return;
@@ -261,10 +261,7 @@ void main() {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, img);
         if (tone) params(gl.TEXTURE_2D, gl.LINEAR); else { gl.generateMipmap(gl.TEXTURE_2D); params(gl.TEXTURE_2D, gl.LINEAR, true); }
         C.loaded = true;
-        // if the image arrives while its card is already part-way, it renders up to there over a second
-        C.revealAt = progress(el) > 0.02 ? performance.now() : 0;
-        C.p = -1; update(C);
-        if (C.revealAt) catchUp();
+        C.p = -1; kick();                            // a late image builds up to the scroll at the capped speed
       } catch (e) { console.warn("FibreGraph card:", e); C.restore(); }
     };
     live.push(C);
@@ -277,18 +274,23 @@ void main() {
     const r = el.getBoundingClientRect(), vh = window.innerHeight;
     return Math.min(1, Math.max(0, (vh - r.top) / Math.min(0.75 * r.height, 0.75 * vh)));
   }
-  const REVEAL = 1100;
-  function update(C) {
-    if (!C.prepared || C.dead) return;
-    let p = reduce ? 1 : progress(C.el);
-    if (!C.loaded) p = 0;                            // nothing until the image is in
-    else if (C.revealAt) {
-      const k = Math.min(1, (performance.now() - C.revealAt) / REVEAL);
-      p *= 1 - (1 - k) ** 2;
-      if (k >= 1) C.revealAt = 0;
-    }
-    if (Math.abs(p - C.p) < 0.002) return;
+  // the build shown follows the scroll, but no faster than a full build in about 0.8 s, so a quick scroll
+  // still shows the card coming in (and a late image catches up the same way); small scrolls track closely
+  const SPEED = 1.25;
+  const approach = (shown, target, dt) => {        // eases in over about 0.1 s, never faster than SPEED a second
+    const d = target - shown;
+    return shown + Math.sign(d) * Math.min(Math.abs(d) * Math.min(1, dt * 10), dt * SPEED);
+  };
+  function update(C, dt) {
+    if (!C.prepared || C.dead) return false;
+    let target = reduce ? 1 : progress(C.el);
+    if (!C.loaded) target = 0;                       // nothing until the image is in
+    C.shown = reduce ? target : approach(C.shown, target, dt);
+    const p = C.shown;
+    const moving = Math.abs(target - p) > 0.002;
+    if (Math.abs(p - C.p) < 0.002) return moving;
     C.p = p;
+    C.el.dataset.build = p.toFixed(2);               // how far the card has built (0-1)
     const { gl, U } = C;
     gl.uniform2f(U.uRes, C.cw, C.ch);
     gl.uniform2f(U.uNoiseSize, C.nw, C.nh);
@@ -303,14 +305,19 @@ void main() {
       C.canvas.style.visibility = done ? "hidden" : "";
       C.imgs.forEach((i) => { i.style.visibility = done ? "" : "hidden"; });
     }
+    return moving;
   }
-  let catching = false;
-  function catchUp() {
-    if (catching) return;
-    catching = true;
-    const step = () => {
-      live.forEach(update);
-      if (live.some((C) => C.revealAt)) requestAnimationFrame(step); else catching = false;
+  // one loop runs while the page scrolls or any card is still catching up with the scroll
+  let running = false, lastT = 0;
+  function kick() {
+    if (running) return;
+    running = true; lastT = 0;
+    const step = (t) => {
+      const dt = lastT ? Math.min(0.1, (t - lastT) / 1000) : 1 / 60;
+      lastT = t;
+      let moving = false;
+      for (const C of live) moving = update(C, dt) || moving;
+      if (moving) requestAnimationFrame(step); else running = false;
     };
     requestAnimationFrame(step);
   }
@@ -338,17 +345,8 @@ void main() {
   }), { rootMargin: "1200px 0px" });
   live.forEach((C) => near.observe(C.el));
 
-  const visible = new Set();
-  const view = new IntersectionObserver((es) => es.forEach((e) => {
-    const C = byEl.get(e.target);
-    if (e.isIntersecting) { visible.add(C); update(C); } else visible.delete(C);
-  }));
-  live.forEach((C) => view.observe(C.el));
-  let queued = false;
-  const frame = () => { queued = false; visible.forEach(update); };
-  const onScroll = () => { if (!queued) { queued = true; requestAnimationFrame(frame); } };
-  window.addEventListener("scroll", onScroll, { passive: true });
-  const ro = new ResizeObserver((es) => es.forEach((e) => { const C = byEl.get(e.target); if (C && C.prepared) { C.size(); update(C); } }));
+  window.addEventListener("scroll", kick, { passive: true });
+  const ro = new ResizeObserver((es) => es.forEach((e) => { const C = byEl.get(e.target); if (C && C.prepared) { C.size(); C.p = -1; kick(); } }));
   live.forEach((C) => ro.observe(C.el));
   // a theme change swaps the trunk's JPEG: draw from the one now shown
   const retheme = () => live.forEach((C) => { if (!C.tone && C.loaded) { C.loading = false; C.loaded = false; C.load(); } });
@@ -356,7 +354,7 @@ void main() {
   new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 })();
 
-// Text below the hero comes in out of noise as it rises through the bottom quarter of the screen: a
+// Text below the hero comes in out of noise as it rises through the bottom third of the screen: a
 // random dissolve from none of its pixels to all of them, scrubbed to the scroll and reversible. It uses
 // 24 inline SVG filters (one fixed noise pattern, a lower cut-off at each step), so a step change is never
 // waiting on an image and never blanks the text. Contact and the footer are left alone, and at the foot
@@ -403,18 +401,37 @@ void main() {
     el.style.opacity = k === 0 ? "0" : "";
     el.style.filter = k === 0 || k >= LEVELS ? "" : `url(#fg-dissolve-${k})`;
   };
+  const shown = new Map();
+  let moving = false, dt = 1 / 60;
   const update = () => {
+    moving = false;
     const vh = window.innerHeight;
     const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
     for (const el of blocks) {
       const t = el.getBoundingClientRect().top;
-      const p = atEnd ? 1 : Math.min(1, Math.max(0, (vh - t) / (0.25 * vh)));   // 0 at the bottom edge, 1 a quarter up
+      const target = atEnd ? 1 : Math.min(1, Math.max(0, (vh - t) / (vh / 3)));   // 0 at the bottom edge, 1 a third up
+      const was = shown.get(el) ?? target;
+      const d = target - was;
+      const p = was + Math.sign(d) * Math.min(Math.abs(d) * Math.min(1, dt * 10), dt * 2);   // a full dissolve takes at least 0.5 s
+      shown.set(el, p);
+      if (Math.abs(target - p) > 0.002) moving = true;
       set(el, Math.round(p * LEVELS));
     }
   };
-  let queued = false;
-  window.addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; update(); }); } }, { passive: true });
-  window.addEventListener("resize", update);
-  update();
+  let running = false, lastT = 0;
+  const kick = () => {
+    if (running) return;
+    running = true; lastT = 0;
+    const step = (t) => {
+      dt = lastT ? Math.min(0.1, (t - lastT) / 1000) : 1 / 60;
+      lastT = t;
+      update();
+      if (moving) requestAnimationFrame(step); else running = false;
+    };
+    requestAnimationFrame(step);
+  };
+  window.addEventListener("scroll", kick, { passive: true });
+  window.addEventListener("resize", kick);
+  kick();
 })();
 
