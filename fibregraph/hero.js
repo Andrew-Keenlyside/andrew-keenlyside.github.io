@@ -80,8 +80,6 @@ void main() {
   float T = (0.08 * lf + mass * lit + 0.25 * glow * lf) * inside;
   if (uFade.y > uFade.x) T *= smoothstep(uFade.x, uFade.y, fc.x);
   T *= clearOf(uBox0, fc) * clearOf(uBox1, fc);
-  // fade out towards the hero's top and bottom edges, so the grain never stops on a straight line
-  T *= smoothstep(0.0, 0.07 * uRes.y, fc.y) * smoothstep(0.0, 0.16 * uRes.y, uRes.y - fc.y);
   T = clamp(T, 0.0, 1.0);
 
   // tone made of grain: a random noise image the size of the canvas, one value per CSS pixel. Each cell
@@ -235,13 +233,9 @@ void main() {
     const box = (b) => b[2] < 0 ? "" : `<rect x="${b[0] / view.dpr}" y="${b[1] / view.dpr}" width="${(b[2] - b[0]) / view.dpr}" height="${(b[3] - b[1]) / view.dpr}" fill="#000"/>`;
     let html = `<defs>
       <linearGradient id="fg-fade" gradientUnits="userSpaceOnUse" x1="${f1 > f0 ? f0 : -2}" x2="${f1 > f0 ? f1 : -1}" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
-      <linearGradient id="fg-vfade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="${h}">
-        <stop offset="0" stop-color="#000"/><stop offset="0.07" stop-color="#000" stop-opacity="0"/>
-        <stop offset="0.84" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000"/></linearGradient>
       <filter id="fg-blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="28"/></filter>
       <mask id="fg-mask" maskUnits="userSpaceOnUse" x="-50" y="-50" width="${w + 100}" height="${h + 100}">
         <rect x="-50" y="-50" width="${w + 100}" height="${h + 100}" fill="url(#fg-fade)"/>
-        <rect x="-50" y="-50" width="${w + 100}" height="${h + 100}" fill="url(#fg-vfade)"/>
         <g filter="url(#fg-blur)">${box(boxes[0])}${box(boxes[1])}</g>
       </mask></defs><g mask="url(#fg-mask)" class="fg-lines${drawn ? " on" : ""}">`;
     art.strands.forEach((st, i) => {
@@ -376,39 +370,53 @@ void main() {
   init();
 })();
 
-// Still plates: a faint grain that slowly crossfades between independent random tiles (never slides).
+// Still plates: grain from random noise images the size of each plate (one value per CSS pixel).
+// Two canvases per plate; the hidden one gets a new random image, then they crossfade. Never slides.
 (() => {
   "use strict";
   const plates = [...document.querySelectorAll(".fg-img")];
   if (!plates.length) return;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const S = 384, N = 6, tiles = [];
-  for (let i = 0; i < N; i++) {
-    const c = document.createElement("canvas");
-    c.width = c.height = S;
-    const ctx = c.getContext("2d"), img = ctx.createImageData(S, S), d = img.data;
-    const rnd = new Uint8Array(S * S);
-    for (let o = 0; o < rnd.length; o += 65536) crypto.getRandomValues(rnd.subarray(o, o + 65536));   // the API gives 64 KB per call
-    for (let p = 0; p < S * S; p++) { const v = rnd[p]; d[4 * p] = d[4 * p + 1] = d[4 * p + 2] = v; d[4 * p + 3] = 255; }
+  const state = new Map();
+  function fill(c) {
+    const w = c.width, h = c.height, ctx = c.getContext("2d"), img = ctx.createImageData(w, h), d = img.data;
+    const rnd = new Uint8Array(w * h);
+    for (let o = 0; o < rnd.length; o += 65536) crypto.getRandomValues(rnd.subarray(o, o + 65536));   // 64 KB per call
+    for (let p = 0; p < rnd.length; p++) { const v = rnd[p]; d[4 * p] = d[4 * p + 1] = d[4 * p + 2] = v; d[4 * p + 3] = 255; }
     ctx.putImageData(img, 0, 0);
-    tiles.push(`url(${c.toDataURL("image/png")})`);
   }
-  const rnd = (n) => Math.floor(Math.random() * n);
-  const set = (el, layer) => {
-    el.style.setProperty(`--fg-noise-${layer}`, tiles[rnd(N)]);
-    el.style.setProperty(`--fg-noise-${layer}-pos`, `${rnd(S)}px ${rnd(S)}px`);
-  };
-  plates.forEach((el) => { set(el, "a"); set(el, "b"); });
+  function size(el) {
+    const st = state.get(el), r = el.getBoundingClientRect();
+    const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+    if (st.w === w && st.h === h) return;
+    st.w = w; st.h = h;
+    st.c.forEach((c) => { c.width = w; c.height = h; fill(c); });
+  }
+  plates.forEach((el) => {
+    const c = [0, 1].map((k) => {
+      const cv = document.createElement("canvas");
+      cv.className = "fg-noise" + (k ? "" : " on");
+      cv.setAttribute("aria-hidden", "true");
+      el.append(cv);
+      return cv;
+    });
+    state.set(el, { c, cur: 0, w: 0, h: 0 });
+  });
   const visible = new Set();
-  const io = new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? visible.add(e.target) : visible.delete(e.target))));
+  const io = new IntersectionObserver((es) => es.forEach((e) => {
+    if (e.isIntersecting) { size(e.target); visible.add(e.target); } else visible.delete(e.target);
+  }));
   plates.forEach((p) => io.observe(p));
-  // every 1.4 s: refill the hidden layer with a new tile, then fade it in over the shown one
+  const ro = new ResizeObserver((es) => es.forEach((e) => { if (visible.has(e.target)) size(e.target); }));
+  plates.forEach((p) => ro.observe(p));
+  // every 0.9 s: a new random image on the hidden canvas, then crossfade to it
   setInterval(() => {
     if (reduce.matches || document.hidden) return;
     visible.forEach((el) => {
-      const showingB = el.classList.contains("fg-b");
-      set(el, showingB ? "a" : "b");
-      el.classList.toggle("fg-b", !showingB);
+      const st = state.get(el), next = 1 - st.cur;
+      fill(st.c[next]);
+      st.c[next].classList.add("on"); st.c[st.cur].classList.remove("on");
+      st.cur = next;
     });
-  }, 1400);
+  }, 900);
 })();
