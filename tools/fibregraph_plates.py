@@ -4,7 +4,7 @@ Cropped compositions, a few bold strands over a faint mass, density glow, tone m
 depth from the third axis, nodes only at strand ends (the mood board's version 3 studies).
 
 Usage: python tools/fibregraph_plates.py TRK OUTDIR [trunk arc dome]
-Writes per plate: <name>-dark.jpg and/or <name>-light.jpg (the arc at its web width, 2400 px, with
+Writes per plate: <name>-dark.jpg and/or <name>-light.jpg (the arc at 2880 px, with
 the live hero's grain so the two match, plus arc-tone.webp, from which the page draws that grain at
 the screen's own pixels; the others at render size with clumped stipple). Set PALETTE=site for the plain site
 greys; the default is the page's paper and night.
@@ -163,19 +163,21 @@ def place_nodes(strands, axes, crop, W, H, k=10, seed=0):
     return nodes
 
 
-def hero_grain(T, seed):
+def hero_grain(T, seed, grain=0.64, smin=0.45):
     """Grain as fibregraph/hero.js draws it: per pixel a random threshold and a random strength, a soft
     threshold that narrows towards tone 0 and 1 (so its mean is the tone), then 36 % continuous tone."""
     r = np.random.default_rng(seed)
     n = r.random(T.shape, dtype=np.float32)
-    strength = 0.45 + 0.55 * r.random(T.shape, dtype=np.float32)
+    strength = smin + (1 - smin) * r.random(T.shape, dtype=np.float32)
     tt = np.clip(T, 0, 1) ** 1.15
     w = np.maximum(1e-4, np.minimum(0.4, 2 * np.minimum(tt, 1 - tt)))
     B = np.clip((tt - n) / w + 0.5, 0, 1)
-    return np.clip(0.64 * B * strength + 0.36 * np.clip(T, 0, 1), 0, 1)
+    return np.clip(grain * B * strength + (1 - grain) * np.clip(T, 0, 1), 0, 1)
 
 
-HERO_GRAIN = {"arc": 2400}   # plates drawn with the hero's grain, at this output width (the web size)
+# plates drawn with the hero's grain: output width (2880 = 2 x 1440, one texel per device pixel on a
+# 1440 px 2x screen) and a lighter grain than the hero's (grain share, least dot strength), matching page.js
+HERO_GRAIN = {"arc": dict(width=2880, grain=0.5, smin=0.6)}
 
 
 def compose(name, W, H, axes, depth_axis, near_is_less, crop, mass, strands_from, light, k_tone,
@@ -200,9 +202,9 @@ def compose(name, W, H, axes, depth_axis, near_is_less, crop, mass, strands_from
     M = strand_layer(W, H, strands, axes, crop, "black", widths, nodes)
     T = T + 0.35 * gaussian_filter(M, 5)          # strands glow a little
     if name in HERO_GRAIN:                         # the live hero's grain, one random value per output pixel
-        tw = HERO_GRAIN[name]; th = int(round(H * tw / W))
+        g = HERO_GRAIN[name]; tw = g["width"]; th = int(round(H * tw / W))
         rs = lambda x: np.asarray(Image.fromarray(np.clip(x, 0, 1).astype(np.float32), "F").resize((tw, th), Image.LANCZOS))
-        S = np.maximum(hero_grain(rs(T), seed + 200), rs(M) * 0.97)
+        S = np.maximum(hero_grain(rs(T), seed + 200, g["grain"], g["smin"]), rs(M) * 0.97)
         # the tone before grain (R) and the strands (G), 24 levels: fibregraph/page.js draws the grain
         # from it at the screen's own pixels, so it is never resampled (resampled pixel noise aliases)
         rg = np.round(np.stack([np.clip(rs(T), 0, 1), np.clip(rs(M), 0, 1), np.zeros((th, tw), np.float32)], -1) * 23) / 23
@@ -245,7 +247,7 @@ if "trunk" in ONLY:
 
 # 3. Arc: sagittal, upper brain, viewer on the left (x < 0 is near).
 if "arc" in ONLY:
-    meta.append(compose("arc", 2800, 1250, (Y, Z), X, True, ((-104, 72), (-8, 70.6)), sub, sub[:30000],
+    meta.append(compose("arc", 2880, 1286, (Y, Z), X, True, ((-104, 72), (-8, 70.6)), sub, sub[:30000],
                     light=(0.55, 0.15, 0.6), k_tone=0.45, strand_n=14, min_len=60, max_tort=1.3, sep=2.5,
                     prefer=lambda s: 1.0 + (np.ptp(s[:, 1]) > 70) * 2.0, node_k=8, seed=3, variants=("dark",)))
 

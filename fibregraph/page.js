@@ -105,12 +105,13 @@ void main() {
   vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
   vec2 tm = texture(tTone, fc / uRes).rg;
   float T = tm.r, M = tm.g;
-  // the hero's grain: one random threshold and strength per CSS pixel, a soft threshold whose mean is the tone
+  // the hero's grain, finer and lighter: one random threshold and strength per device pixel, a soft
+  // threshold whose mean is the tone, half grain and half continuous tone (as tools/fibregraph_plates.py)
   vec4 nz = texture(tNoise, (floor(fc / uCell) + 0.5) / uNoiseSize);
   float tt = pow(T, 1.15);
   float w = max(1e-4, min(0.4, 2.0 * min(tt, 1.0 - tt)));
   float B = clamp((tt - nz.r) / w + 0.5, 0.0, 1.0);
-  float ink = max(clamp(0.64 * B * (0.45 + 0.55 * nz.g) + 0.36 * T, 0.0, 1.0), M * 0.97);
+  float ink = max(clamp(0.5 * B * (0.6 + 0.4 * nz.g) + 0.5 * T, 0.0, 1.0), M * 0.97);
   colour = vec4(mix(uGround, uInk, ink), 1.0);
 }`;
   const ctx2d = document.createElement("canvas").getContext("2d");
@@ -160,7 +161,7 @@ void main() {
       const cw = Math.max(1, Math.round(r.width * dpr)), ch = Math.max(1, Math.round(r.height * dpr));
       canvas.width = cw; canvas.height = ch;
       gl.viewport(0, 0, cw, ch);
-      const nw = Math.ceil(r.width), nh = Math.ceil(r.height);
+      const nw = cw, nh = ch;   // one noise value per device pixel
       if (nw !== cells[0] || nh !== cells[1]) {
         cells = [nw, nh];
         tex(1);
@@ -170,7 +171,7 @@ void main() {
       const cs = getComputedStyle(document.documentElement), [g, i] = SCHEMES[el.dataset.scheme || "night"];
       gl.uniform2f(U.uRes, cw, ch);
       gl.uniform2f(U.uNoiseSize, nw, nh);
-      gl.uniform1f(U.uCell, dpr);
+      gl.uniform1f(U.uCell, 1);
       gl.uniform3fv(U.uGround, rgb(cs.getPropertyValue(g)));
       gl.uniform3fv(U.uInk, rgb(cs.getPropertyValue(i)));
       gl.drawArrays(gl.TRIANGLES, 0, 3);

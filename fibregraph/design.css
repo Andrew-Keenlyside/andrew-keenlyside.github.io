@@ -11,15 +11,15 @@
   --paper: #edeae3;       /* fixed, for plates that stay paper in both themes */
   --night: #0d0e10;       /* fixed, for the band that stays night in both themes */
   --thread: #f4f1ea;
-  --grain: 0.035;
+  --grain: 0.05;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.03;
+    --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.045;
   }
 }
 :root[data-theme="dark"] {
-  --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.03;
+  --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.045;
 }
 
 /* grain over the whole page; it stays still (a moving overlay reads as the page swaying).

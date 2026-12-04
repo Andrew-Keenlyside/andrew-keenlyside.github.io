@@ -38,8 +38,9 @@
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
   const FS = `#version 300 es
 precision highp float;
-uniform sampler2D tA, tB, tN0, tN1;   // density layers; current and next random noise images
-uniform float uMixT, uCell;
+uniform sampler2D tA, tB, tPhase;      // density layers; each grain cell's own clock offset
+uniform highp sampler2DArray tNoise;   // four random noise images, one value per CSS pixel
+uniform float uTime, uCell;
 uniform vec2 uNoiseSize;
 uniform vec2 uRes, uOrigin, uFade;
 uniform vec4 uExtent, uBox0, uBox1;
@@ -86,8 +87,13 @@ void main() {
   // fades to the next random image at its own moment (blue channel), so the grain changes softly, never all at once.
   float tt = pow(T, 1.15);
   vec2 nuv = (floor(fc / uCell) + 0.5) / uNoiseSize;
-  vec4 na = texture(tN0, nuv), nb = texture(tN1, nuv);
-  float sw = smoothstep(nb.b - 0.12, nb.b + 0.12, uMixT * 1.24 - 0.12);
+  // every cell runs its own 1.6 s clock, offset at random, and fades to its next random value over the
+  // last 30 % of each period. The offsets are uniform, so the grain changes at the same rate at every
+  // moment: no cycle, no surge, no pause.
+  float u = uTime / 1.6 + texture(tPhase, nuv).r;
+  float e = floor(u);
+  vec4 na = texture(tNoise, vec3(nuv, mod(e, 4.0))), nb = texture(tNoise, vec3(nuv, mod(e + 1.0, 4.0)));
+  float sw = smoothstep(0.7, 1.0, u - e);
   float n = mix(na.r, nb.r, sw);
   float strength = 0.45 + 0.55 * mix(na.g, nb.g, sw);                            // each dot its own grey
   // soft threshold, so cells near it print grey. The band narrows towards tone 0 and 1, which keeps the
@@ -120,7 +126,7 @@ void main() {
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const U = {};
-  for (const n of ["tA", "tB", "tN0", "tN1", "uMixT", "uNoiseSize", "uCell", "uRes", "uOrigin", "uFade", "uExtent", "uBox0", "uBox1",
+  for (const n of ["tA", "tB", "tPhase", "tNoise", "uTime", "uNoiseSize", "uCell", "uRes", "uOrigin", "uFade", "uExtent", "uBox0", "uBox1",
     "uLight", "uGround", "uInk", "uPxmm", "uTexPxmm", "uFeather", "uGain", "uLod", "uW"]) U[n] = gl.getUniformLocation(prog, n);
 
   async function decoded(url) {
@@ -161,21 +167,37 @@ void main() {
   let view = { cw: 1, ch: 1, dpr: 1, pxmm: 1, y0: 0, z1: 0 };   // device px; mm at the top-left corner
   let fade = [0, 0];
   let boxes = [[-9, -9, -9, -9], [-9, -9, -9, -9]];
-  // random noise images, one value per CSS pixel of the canvas: R threshold, G strength, B switch moment
-  const noise = { tex: [gl.createTexture(), gl.createTexture()], cur: 0, w: 0, h: 0, start: 0, mix: 0 };
-  function randomImage(tex, w, h) {
-    const data = new Uint8Array(w * h * 4);
-    for (let o = 0; o < data.length; o += 65536) crypto.getRandomValues(data.subarray(o, o + 65536));   // 64 KB per call
+  // grain: four random noise images (a texture array) and a static random clock offset per cell, all one
+  // value per CSS pixel. In 1.6 s period E the cells use images E, E+1 and E+2 (mod 4), so image E+3 is
+  // free: it is refilled with new random values a few rows a frame, never all at once.
+  const PERIOD = 1.6, WRAP = 640;   // seconds; WRAP is a whole number of 4-period rounds
+  const noise = { arr: gl.createTexture(), phase: gl.createTexture(), w: 0, h: 0, period: -1, layer: 0, row: 0 };
+  const randomBytes = (n) => { const d = new Uint8Array(n); for (let o = 0; o < n; o += 65536) crypto.getRandomValues(d.subarray(o, o + 65536)); return d; };
+  const nearest = (target) => { for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(target, k, v); };
+  function makeNoise(w, h) {
+    noise.w = w; noise.h = h; noise.period = -1; noise.row = h;
     gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
-      gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, noise.arr);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, h, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, randomBytes(w * h * 16));
+    nearest(gl.TEXTURE_2D_ARRAY);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, noise.phase);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, randomBytes(w * h));
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    nearest(gl.TEXTURE_2D);
   }
-  function bindNoise() {
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, noise.tex[noise.cur]);
-    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, noise.tex[1 - noise.cur]);
+  function refreshNoise(sec) {
+    const E = Math.floor(sec / PERIOD);
+    if (E !== noise.period) { noise.period = E; noise.layer = (E + 3) % 4; noise.row = 0; }
+    if (noise.row >= noise.h) return;
+    const rows = Math.min(Math.ceil(noise.h / 8), noise.h - noise.row);   // the free image, in 8 bands
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, noise.arr);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, noise.row, noise.layer, noise.w, rows, 1, gl.RGBA, gl.UNSIGNED_BYTE, randomBytes(noise.w * rows * 4));
+    noise.row += rows;
   }
+  let clock = 0;
   let ground = [0.9, 0.9, 0.9], ink = [0.07, 0.07, 0.07];
   let dirty = true, last = 0, ready = false;
   // load order: the bold strands trace first, then the text and the stipple come in
@@ -207,9 +229,7 @@ void main() {
     view = { cw, ch, dpr, pxmm, y0: meta.view.right - cw / pxmm, z1: vz1 };
     const nw = Math.ceil(r.width), nh = Math.ceil(r.height);
     if (nw !== noise.w || nh !== noise.h) {
-      noise.w = nw; noise.h = nh;
-      randomImage(noise.tex[0], nw, nh); randomImage(noise.tex[1], nw, nh);
-      bindNoise();
+      makeNoise(nw, nh);
     }
 
     const over = getComputedStyle(field).position === "absolute";
@@ -292,7 +312,7 @@ void main() {
     gl.uniform1fv(U.uLod, c.map((x) => Math.min(Math.abs(x - focus) / 24 * 1.6, 3)));
     gl.uniform1fv(U.uW, c.map((x) => 0.12 + 0.88 * Math.exp(-(((x - focus) / 22) ** 2))));   // as in tools/fibregraph_hero.py
     gl.uniform3f(U.uLight, light[0], light[1], meta.light.r);
-    gl.uniform1f(U.uMixT, noise.mix);
+    gl.uniform1f(U.uTime, clock);
     gl.uniform2f(U.uNoiseSize, noise.w, noise.h);
     gl.uniform1f(U.uCell, view.dpr);
     gl.uniform2f(U.uFade, fade[0], fade[1]);
@@ -334,16 +354,10 @@ void main() {
     const k = reduce.matches ? 1 : Math.min(1, dt * 1.5);
     const ny = light[0] + (target[0] - light[0]) * k, nz = light[1] + (target[1] - light[1]) * k;
     if (Math.abs(ny - light[0]) + Math.abs(nz - light[1]) > 0.01) { light = [ny, nz]; dirty = true; }
-    // the grain fades cell by cell towards the next random image over 2 s, then a new one is made
+    // the grain: every cell on its own clock (see the shader); the free noise image refills a band a frame
     if (!reduce.matches) {
-      if (!noise.start) noise.start = t;
-      noise.mix = (t - noise.start) / 2000;
-      if (noise.mix >= 1) {
-        noise.cur = 1 - noise.cur;                        // the faded-in image becomes the current one
-        randomImage(noise.tex[1 - noise.cur], noise.w, noise.h);
-        bindNoise();
-        noise.start = t; noise.mix = 0;
-      }
+      clock = (t / 1000) % WRAP;
+      refreshNoise(clock);
       dirty = true;
     }
     if (dirty) { dirty = false; render(); updateReadout(); }
@@ -408,7 +422,7 @@ void main() {
       await texture(0, ia, true);
       await texture(1, ib, true);
     } catch (e) { console.warn("FibreGraph hero:", e); fallback(); go(); return; }
-    gl.uniform1i(U.tA, 0); gl.uniform1i(U.tB, 1); gl.uniform1i(U.tN0, 2); gl.uniform1i(U.tN1, 3);
+    gl.uniform1i(U.tA, 0); gl.uniform1i(U.tB, 1); gl.uniform1i(U.tNoise, 2); gl.uniform1i(U.tPhase, 3);
     texAt = performance.now();
     ready = true;
     layout();
