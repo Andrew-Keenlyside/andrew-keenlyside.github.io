@@ -81,11 +81,11 @@
   update();
 })();
 
-// Image cards resolve from noise as they scroll into view, like a progressive path-traced render gaining
-// samples: sparse speckle first, then the noise falls away as the sample count doubles, until the card
-// is clean by the time its middle is a little above the middle of the screen. Scrubbed to the scroll
-// (scrolling back up adds noise again); the noise pattern is fixed per card, so it only resolves, it never
-// boils. Draws only while the scroll position changes.
+// Image cards build up out of nothing as they scroll into view, as an alternative to fading in: like a
+// progressive path-traced render, sparse samples land on the bare ground in the image's shape, fill in,
+// and their noise falls away, until the card is clean once its middle is at 35 % of the screen. Scrubbed
+// to the scroll (scrolling back up takes it back towards nothing); the noise is fixed per card, so it
+// builds and resolves without boiling. Draws only while the scroll position changes.
 // The arc is drawn at the screen's own pixels from its tone (img/arc-tone.webp) with the hero's grain, so
 // that grain is never resampled; the trunk and dome are drawn from their JPEGs, which take over once
 // resolved. Reduced motion: nothing resolves, the cards stand. Without WebGL 2 the JPEGs stand.
@@ -101,26 +101,33 @@
 
   const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
-  // progressive estimate of the ink at a pixel from N samples, each of which "finds" ink with chance q
-  // (so the estimate is k / (N q) times the true ink): up to 8 samples counted exactly from fixed random
-  // numbers, more by the normal approximation; plus a few stray samples that thin out as N grows.
+  // the card builds up out of nothing like a progressive path-traced render: each pixel gets its first
+  // sample at its own random moment (until then it is bare ground), then gains samples as the scroll
+  // goes on. Each sample "finds" ink with chance q, so a pixel's estimate is k / (N q) times its true
+  // ink: up to 8 samples counted exactly from fixed random numbers, more by the normal approximation,
+  // plus a few stray samples that thin out as N grows. Every pixel is clean at the end.
   const SPECKLE = `
 uniform highp sampler2DArray tSpeck;   // fixed random numbers, one set per CSS pixel
 uniform vec2 uSpeckSize;
-uniform float uN, uFinal, uSpeckCell;
+uniform float uP, uSpeckCell;
 float speckle(float I, vec2 fc) {
   vec2 suv = (floor(fc / uSpeckCell) + 0.5) / uSpeckSize;
-  vec4 a = texture(tSpeck, vec3(suv, 0.0)), b = texture(tSpeck, vec3(suv, 1.0)), c = texture(tSpeck, vec3(suv, 2.0));
+  vec4 a = texture(tSpeck, vec3(suv, 0.0)), b = texture(tSpeck, vec3(suv, 1.0));
+  vec4 c = texture(tSpeck, vec3(suv, 2.0)), d = texture(tSpeck, vec3(suv, 3.0));
+  float arrive = 0.6 * d.r;                         // this pixel's first sample
+  if (uP <= arrive) return 0.0;                     // not sampled yet: bare ground
+  float lp = clamp((uP - arrive) / (1.0 - arrive), 0.0, 1.0);
+  float N = pow(2.0, 6.0 * pow(lp, 1.3));           // 1 sample at first, 64 near the end
   const float q = 0.1;
   float u[8] = float[8](a.r, a.g, a.b, a.a, b.r, b.g, b.b, b.a);
   float k = 0.0;
-  for (int i = 0; i < 8; i++) k += clamp(uN - float(i), 0.0, 1.0) * step(u[i], q);
-  float rExact = k / (min(uN, 8.0) * q);
+  for (int i = 0; i < 8; i++) k += clamp(N - float(i), 0.0, 1.0) * step(u[i], q);
+  float rExact = k / (min(N, 8.0) * q);
   float z = sqrt(-2.0 * log(max(c.r, 1e-5))) * cos(6.2831853 * c.g);
-  float rGauss = 1.0 + z * sqrt((1.0 - q) / (max(uN, 1.0) * q));
-  float r = max(mix(rExact, rGauss, smoothstep(8.0, 16.0, uN)), 0.0);
-  float stray = step(c.b, 0.3 / uN) * (0.3 + 0.6 * c.a);
-  return mix(clamp(I * r + stray, 0.0, 1.0), I, uFinal);
+  float rGauss = 1.0 + z * sqrt((1.0 - q) / (N * q));
+  float r = max(mix(rExact, rGauss, smoothstep(8.0, 16.0, N)), 0.0);
+  float stray = step(c.b, 0.06 / N) * (0.2 + 0.5 * c.a);   // a few, so the early samples keep the image's shape
+  return mix(clamp(I * r + stray, 0.0, 1.0), I, smoothstep(0.8, 1.0, lp));
 }`;
   const FS_TONE = `#version 300 es
 precision highp float;
@@ -187,7 +194,7 @@ void main() {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     const U = {};
-    for (const n of ["tTone", "tNoise", "tImg", "tSpeck", "uRes", "uNoiseSize", "uSpeckSize", "uSpeckCell", "uN", "uFinal", "uGround", "uInk"]) U[n] = gl.getUniformLocation(prog, n);
+    for (const n of ["tTone", "tNoise", "tImg", "tSpeck", "uRes", "uNoiseSize", "uSpeckSize", "uSpeckCell", "uP", "uGround", "uInk"]) U[n] = gl.getUniformLocation(prog, n);
     gl.uniform1i(U.tTone, 0); gl.uniform1i(U.tImg, 0); gl.uniform1i(U.tNoise, 1); gl.uniform1i(U.tSpeck, 2);
     const params = (target, filter, mip) => { for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(target, k, v); };
 
@@ -219,7 +226,7 @@ void main() {
       }
       const sw = Math.ceil(r.width), shh = Math.ceil(r.height);   // speckle: one set per CSS pixel
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
-      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, sw, shh, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes(sw * shh * 12));
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, sw, shh, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes(sw * shh * 16));
       params(gl.TEXTURE_2D_ARRAY, gl.NEAREST); C.sw = sw; C.sh = shh;
       C.p = -1;
     };
@@ -268,7 +275,7 @@ void main() {
   function update(C) {
     if (!C.prepared || C.dead) return;
     let p = reduce ? 1 : progress(C.el);
-    if (!C.loaded) p = 0;                            // noise only until the image is in
+    if (!C.loaded) p = 0;                            // nothing until the image is in
     else if (C.revealAt) {
       const k = Math.min(1, (performance.now() - C.revealAt) / REVEAL);
       p *= 1 - (1 - k) ** 2;
@@ -281,10 +288,7 @@ void main() {
     gl.uniform2f(U.uNoiseSize, C.nw, C.nh);
     gl.uniform2f(U.uSpeckSize, C.sw, C.sh);
     gl.uniform1f(U.uSpeckCell, dprOf());
-    // samples: 1 as it enters, about 4 half way, about 12 when it is all in view, then it clears
-    gl.uniform1f(U.uN, Math.pow(2, 6 * Math.pow(p, 1.5)));
-    const f = Math.min(1, Math.max(0, (p - 0.82) / 0.18));
-    gl.uniform1f(U.uFinal, f * f * (3 - 2 * f));
+    gl.uniform1f(U.uP, p);                           // 0 nothing, 1 clean (see SPECKLE)
     gl.uniform3fv(U.uGround, C.colours[0]);
     gl.uniform3fv(U.uInk, C.colours[1]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
