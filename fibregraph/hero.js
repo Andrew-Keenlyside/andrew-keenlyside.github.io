@@ -235,7 +235,7 @@ void main() {
     gl.uniform1fv(U.uW, c.map((x) => 0.12 + 0.88 * Math.exp(-(((x - focus) / 22) ** 2))));   // as in tools/fibregraph_hero.py
     gl.uniform3f(U.uLight, light[0], light[1], meta.light.r);
     gl.uniform2f(U.uNoiseOff, noiseOff[0], noiseOff[1]);
-    gl.uniform1f(U.uSS, view.dpr < 1.5 ? 2 : 1);
+    gl.uniform1f(U.uSS, view.dpr < 1.5 ? 3 : 2);   // noise texels per device pixel: finer grain, four taps average it
     gl.uniform2f(U.uFade, fade[0], fade[1]);
     gl.uniform4fv(U.uBox0, boxes[0]);
     gl.uniform4fv(U.uBox1, boxes[1]);
