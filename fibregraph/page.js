@@ -81,180 +81,211 @@
   update();
 })();
 
-// Plates with the hero's grain (the arc): drawn once, still, at the screen's own pixels from the tone
-// before grain (img/*-tone.webp, R tone, G strands), so the pixel-sized grain is never resampled (a
-// resampled JPEG of it aliases). Not animated, not interactive. Without WebGL 2 the JPEG stays.
+// Image cards resolve from noise as they scroll into view, like a progressive path-traced render gaining
+// samples: sparse speckle first, then the noise falls away as the sample count doubles, until the card
+// is clean by the time its middle is a little above the middle of the screen. Scrubbed to the scroll
+// (scrolling back up adds noise again); the noise pattern is fixed per card, so it only resolves, it never
+// boils. Draws only while the scroll position changes.
+// The arc is drawn at the screen's own pixels from its tone (img/arc-tone.webp) with the hero's grain, so
+// that grain is never resampled; the trunk and dome are drawn from their JPEGs, which take over once
+// resolved. Reduced motion: nothing resolves, the cards stand. Without WebGL 2 the JPEGs stand.
 (() => {
   "use strict";
-  const plates = [...document.querySelectorAll(".fg-img[data-tone]")];
-  // the JPEG fallback carries data-src (no src), so it is fetched only when it is really shown
+  const cards = [...document.querySelectorAll(".fg-img")];
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // the arc's JPEG carries data-src (no src), so it is fetched only when it is really shown
   const jpeg = (el) => el.querySelectorAll("img[data-src]").forEach((i) => { i.hidden = false; i.src = i.dataset.src; });
   document.documentElement.classList.add("fg-plates");   // tells the head script's safety timer we took over
-  if (!plates.length) return;
-  if (!document.createElement("canvas").getContext("webgl2")) { plates.forEach(jpeg); return; }
+  if (!cards.length) return;
+  if (!document.createElement("canvas").getContext("webgl2")) { cards.forEach(jpeg); return; }
+
   const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
-  const FS = `#version 300 es
+  // progressive estimate of the ink at a pixel from N samples, each of which "finds" ink with chance q
+  // (so the estimate is k / (N q) times the true ink): up to 8 samples counted exactly from fixed random
+  // numbers, more by the normal approximation; plus a few stray samples that thin out as N grows.
+  const SPECKLE = `
+uniform highp sampler2DArray tSpeck;   // fixed random numbers, one set per CSS pixel
+uniform vec2 uSpeckSize;
+uniform float uN, uFinal, uSpeckCell;
+float speckle(float I, vec2 fc) {
+  vec2 suv = (floor(fc / uSpeckCell) + 0.5) / uSpeckSize;
+  vec4 a = texture(tSpeck, vec3(suv, 0.0)), b = texture(tSpeck, vec3(suv, 1.0)), c = texture(tSpeck, vec3(suv, 2.0));
+  const float q = 0.15;
+  float u[8] = float[8](a.r, a.g, a.b, a.a, b.r, b.g, b.b, b.a);
+  float k = 0.0;
+  for (int i = 0; i < 8; i++) k += clamp(uN - float(i), 0.0, 1.0) * step(u[i], q);
+  float rExact = k / (min(uN, 8.0) * q);
+  float z = sqrt(-2.0 * log(max(c.r, 1e-5))) * cos(6.2831853 * c.g);
+  float rGauss = 1.0 + z * sqrt((1.0 - q) / (max(uN, 1.0) * q));
+  float r = max(mix(rExact, rGauss, smoothstep(8.0, 16.0, uN)), 0.0);
+  float stray = step(c.b, 0.22 / uN) * (0.25 + 0.6 * c.a);
+  return mix(clamp(I * r + stray, 0.0, 1.0), I, uFinal);
+}`;
+  const FS_TONE = `#version 300 es
 precision highp float;
 uniform sampler2D tTone, tNoise;
 uniform vec2 uRes, uNoiseSize;
-uniform float uCell;
 uniform vec3 uGround, uInk;
 out vec4 colour;
+${SPECKLE}
 void main() {
   vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
   vec2 tm = texture(tTone, fc / uRes).rg;
   float T = tm.r, M = tm.g;
   // the hero's grain, finer and lighter: one random threshold and strength per device pixel, a soft
   // threshold whose mean is the tone, half grain and half continuous tone (as tools/fibregraph_plates.py)
-  vec4 nz = texture(tNoise, (floor(fc / uCell) + 0.5) / uNoiseSize);
+  vec4 nz = texture(tNoise, (floor(fc) + 0.5) / uNoiseSize);
   float tt = pow(T, 1.15);
   float w = max(1e-4, min(0.4, 2.0 * min(tt, 1.0 - tt)));
   float B = clamp((tt - nz.r) / w + 0.5, 0.0, 1.0);
   float ink = max(clamp(0.5 * B * (0.6 + 0.4 * nz.g) + 0.5 * T, 0.0, 1.0), M * 0.97);
-  colour = vec4(mix(uGround, uInk, ink), 1.0);
+  colour = vec4(mix(uGround, uInk, speckle(ink, fc)), 1.0);
 }`;
-  const ctx2d = document.createElement("canvas").getContext("2d");
-  const rgb = (v) => { ctx2d.fillStyle = "#000"; ctx2d.fillStyle = v.trim(); const h = ctx2d.fillStyle; return [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16) / 255); };
-  const SCHEMES = { night: ["--night", "--thread"], theme: ["--ground", "--ink"] };
-  const bytes = (n) => { const a = new Uint8Array(n); for (let o = 0; o < n; o += 65536) crypto.getRandomValues(a.subarray(o, o + 65536)); return a; };
+  const FS_IMG = `#version 300 es
+precision highp float;
+uniform sampler2D tImg;
+uniform vec2 uRes;
+uniform vec3 uGround, uInk;
+out vec4 colour;
+${SPECKLE}
+void main() {
+  vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec3 c = texture(tImg, fc / uRes).rgb;
+  vec3 axis = uInk - uGround;
+  float I = clamp(dot(c - uGround, axis) / dot(axis, axis), 0.0, 1.0);   // the JPEG's ink, 0 ground to 1 ink
+  colour = vec4(mix(uGround, uInk, speckle(I, fc)), 1.0);
+}`;
 
-  plates.forEach((el) => {
+  const PAPER = [237, 234, 227], INK = [22, 22, 26], NIGHT = [13, 14, 16], THREAD = [244, 241, 234];
+  const unit = (c) => c.map((v) => v / 255);
+  const bytes = (n) => { const a = new Uint8Array(n); for (let o = 0; o < n; o += 65536) crypto.getRandomValues(a.subarray(o, o + 65536)); return a; };
+  const dprOf = () => Math.min(window.devicePixelRatio || 1, 2);
+  const live = [];
+
+  function makeCard(el) {
+    const tone = !!el.dataset.tone;
+    if (!tone && reduce) return;                    // a JPEG card with reduced motion: it simply stands
     const imgs = [...el.querySelectorAll("img")];
     const canvas = document.createElement("canvas");
     canvas.className = "fg-live";
-    canvas.setAttribute("role", "img");
-    canvas.setAttribute("aria-label", imgs[0].alt);
+    canvas.setAttribute("aria-hidden", "true");
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
     if (!gl) { jpeg(el); return; }
     const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
     const prog = gl.createProgram();
     try {
-      gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+      gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, tone ? FS_TONE : FS_IMG));
+      gl.bindAttribLocation(prog, 0, "p");
       gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-    } catch (e) { console.warn("FibreGraph plate:", e); jpeg(el); return; }
+    } catch (e) { console.warn("FibreGraph card:", e); jpeg(el); return; }
     gl.useProgram(prog);
     gl.bindVertexArray(gl.createVertexArray());
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, "p");
-    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     const U = {};
-    for (const n of ["tTone", "tNoise", "uRes", "uNoiseSize", "uCell", "uGround", "uInk"]) U[n] = gl.getUniformLocation(prog, n);
-    gl.uniform1i(U.tTone, 0); gl.uniform1i(U.tNoise, 1);
-    const tex = (unit) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); return t; };
-    const params = (filter) => { for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); };
+    for (const n of ["tTone", "tNoise", "tImg", "tSpeck", "uRes", "uNoiseSize", "uSpeckSize", "uSpeckCell", "uN", "uFinal", "uGround", "uInk"]) U[n] = gl.getUniformLocation(prog, n);
+    gl.uniform1i(U.tTone, 0); gl.uniform1i(U.tImg, 0); gl.uniform1i(U.tNoise, 1); gl.uniform1i(U.tSpeck, 2);
+    const params = (target, filter, mip) => { for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(target, k, v); };
 
-    // the canvas takes the JPEG's place and proportions; the JPEG loads only on a failure
-    const w0 = Number(imgs[0].getAttribute("width")), h0 = Number(imgs[0].getAttribute("height"));
-    el.style.aspectRatio = `${w0} / ${h0}`;
-    imgs.forEach((i) => { i.hidden = true; });
+    const C = { el, gl, U, canvas, tone, ready: false, p: -1, cw: 0, ch: 0, nw: 0, nh: 0, sw: 0, sh: 0, src: null };
+    if (tone) {
+      // the canvas takes the JPEG's place and proportions; the JPEG loads only on a failure
+      const w0 = Number(imgs[0].getAttribute("width")), h0 = Number(imgs[0].getAttribute("height"));
+      el.style.aspectRatio = `${w0} / ${h0}`;
+      imgs.forEach((i) => { i.hidden = true; });
+    } else canvas.style.opacity = "0";             // over the JPEG, shown only while the card resolves
     el.insertBefore(canvas, imgs[imgs.length - 1].nextSibling);
-    const restore = () => { canvas.remove(); el.style.aspectRatio = ""; jpeg(el); };
-    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); restore(); });
+    C.restore = () => { canvas.remove(); el.style.aspectRatio = ""; jpeg(el); C.dead = true; };
+    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); C.restore(); });
 
-    let ready = false, cells = [0, 0];
-    function draw() {
-      if (!ready) return;
-      const r = el.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    C.size = () => {
+      const r = el.getBoundingClientRect(), dpr = dprOf();
       const cw = Math.max(1, Math.round(r.width * dpr)), ch = Math.max(1, Math.round(r.height * dpr));
-      canvas.width = cw; canvas.height = ch;
-      gl.viewport(0, 0, cw, ch);
-      const nw = cw, nh = ch;   // one noise value per device pixel
-      if (nw !== cells[0] || nh !== cells[1]) {
-        cells = [nw, nh];
-        tex(1);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, nw, nh, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes(nw * nh * 4));
-        params(gl.NEAREST);
+      if (cw === C.cw && ch === C.ch) return;
+      C.cw = cw; C.ch = ch; canvas.width = cw; canvas.height = ch; gl.viewport(0, 0, cw, ch);
+      if (tone) {                                   // the arc's grain: one value per device pixel
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cw, ch, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes(cw * ch * 4));
+        params(gl.TEXTURE_2D, gl.NEAREST); C.nw = cw; C.nh = ch;
       }
-      const cs = getComputedStyle(document.documentElement), [g, i] = SCHEMES[el.dataset.scheme || "night"];
-      gl.uniform2f(U.uRes, cw, ch);
-      gl.uniform2f(U.uNoiseSize, nw, nh);
-      gl.uniform1f(U.uCell, 1);
-      gl.uniform3fv(U.uGround, rgb(cs.getPropertyValue(g)));
-      gl.uniform3fv(U.uInk, rgb(cs.getPropertyValue(i)));
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    }
-    let loading = false;
-    const load = () => {
-      if (loading) return;
-      loading = true;
-      const img = new Image();
-      img.decoding = "async";
-      img.src = el.dataset.tone;
-      img.decode().then(() => {
-        tex(0);
+      const sw = Math.ceil(r.width), shh = Math.ceil(r.height);   // speckle: one set per CSS pixel
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+      gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, sw, shh, 3, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes(sw * shh * 12));
+      params(gl.TEXTURE_2D_ARRAY, gl.NEAREST); C.sw = sw; C.sh = shh;
+      C.p = -1;
+    };
+    C.load = async () => {
+      if (C.loading) return;
+      C.loading = true;
+      try {
+        let img;
+        if (tone) {
+          img = new Image(); img.decoding = "async"; img.src = el.dataset.tone; await img.decode();
+          C.colours = [unit(NIGHT), unit(THREAD)];
+        } else {
+          img = imgs.find((i) => getComputedStyle(i).display !== "none") || imgs[0];
+          img.loading = "eager";
+          await img.decode();
+          C.colours = img.classList.contains("fg-d") ? [unit(NIGHT), unit(THREAD)] : [unit(PAPER), unit(INK)];
+        }
+        C.src = img;
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
         gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, img);
-        params(gl.LINEAR);
-        gl.activeTexture(gl.TEXTURE0);
-        ready = true;
-        draw();
-      }).catch((e) => { console.warn("FibreGraph plate:", e); restore(); });
+        if (tone) params(gl.TEXTURE_2D, gl.LINEAR); else { gl.generateMipmap(gl.TEXTURE_2D); params(gl.TEXTURE_2D, gl.LINEAR, true); }
+        C.size();
+        C.ready = true; C.p = -1;
+        update(C);
+      } catch (e) { console.warn("FibreGraph card:", e); C.restore(); }
     };
-    new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) load(); }, { rootMargin: "600px 0px" }).observe(el);
-    let rz = 0;
-    new ResizeObserver(() => { cancelAnimationFrame(rz); rz = requestAnimationFrame(draw); }).observe(el);
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", draw);
-    new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  });
-})();
-
-// The image cards appear once, the first time each comes into view, as the hero does: their bold strands
-// trace on the bare ground, then the image develops behind them and its readouts follow. The traced
-// lines lie exactly on the strands drawn into the image (img/*-strands.json, from
-// tools/fibregraph_plates.py). Captions stay readable throughout. Reduced motion or no script: the
-// cards simply stand.
-(() => {
-  "use strict";
-  const cards = [...document.querySelectorAll(".fg-img[data-strands]")];
-  if (!cards.length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const NS = "http://www.w3.org/2000/svg";
-  const node = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.append(e); return e; };
-  const state = new Map();
-  cards.forEach((el) => {
-    el.classList.add("fg-pending");
-    state.set(el, { data: null, seen: false, done: false });
-  });
-  function build(el, d) {
-    const svg = node("svg", { class: "fg-trace", viewBox: `0 0 ${d.w} ${d.h}`, preserveAspectRatio: "none", "aria-hidden": "true" }, el);
-    el.insertBefore(svg, el.querySelector(".fg-scale"));
-    const g = node("g", {}, svg);
-    d.strands.forEach((st, i) => node("path", { d: "M" + st.p.map((q) => q.join(" ")).join(" L"), "stroke-width": st.w, pathLength: 1, style: `--i:${i}` }, g));
-    d.nodes.forEach((n, i) => {
-      const at = (cls, r, sw) => node("circle", { class: cls, cx: n.x, cy: n.y, r, "stroke-width": sw ?? 0, style: `--i:${i}` }, g);
-      if (n.kind === "dot") at("dot", n.r);
-      if (n.kind === "ring") at("ring", n.r, n.ring);
-      if (n.kind === "target") { at("dot", n.r * 0.32); at("ring", n.r, n.ring); at("halo", n.r * 1.7, n.halo); }
-    });
-    return svg;
+    live.push(C);
+    return C;
   }
-  function appear(el) {
-    const s = state.get(el);
-    if (s.done || !s.seen) return;
-    if (!s.data) { if (s.data === false) { s.done = true; el.classList.remove("fg-pending"); } return; }
-    s.done = true;
-    const svg = build(el, s.data);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      svg.classList.add("on");                       // 1. the strands trace
-      el.classList.add("fg-appear");                 // 2. the image and readouts develop (delayed in CSS)
-      el.classList.remove("fg-pending");
-    }));
-  }
-  // fetch each card's strands as it nears the screen; play when a third of it is in view
-  const near = new IntersectionObserver((es) => es.forEach((e) => {
-    if (!e.isIntersecting) return;
-    near.unobserve(e.target);
-    const s = state.get(e.target);
-    fetch(e.target.dataset.strands).then((r) => r.json()).then((d) => { s.data = d; }, () => { s.data = false; }).then(() => appear(e.target));
-  }), { rootMargin: "600px 0px" });
-  const seen = new IntersectionObserver((es) => es.forEach((e) => {
-    if (!e.isIntersecting) return;
-    seen.unobserve(e.target);
-    state.get(e.target).seen = true;
-    appear(e.target);
-  }), { threshold: 0.3 });
-  cards.forEach((el) => { near.observe(el); seen.observe(el); });
-})();
 
+  // how far the card has risen into view: 0 with its top at the bottom of the screen, 1 with its middle
+  // at 55 % of the screen's height (and beyond)
+  function progress(el) {
+    const r = el.getBoundingClientRect(), vh = window.innerHeight;
+    return Math.min(1, Math.max(0, (vh - r.top) / (0.45 * vh + r.height / 2)));
+  }
+  function update(C) {
+    if (!C.ready || C.dead) return;
+    const p = reduce ? 1 : progress(C.el);
+    if (Math.abs(p - C.p) < 0.002) return;
+    C.p = p;
+    const { gl, U } = C;
+    gl.uniform2f(U.uRes, C.cw, C.ch);
+    gl.uniform2f(U.uNoiseSize, C.nw, C.nh);
+    gl.uniform2f(U.uSpeckSize, C.sw, C.sh);
+    gl.uniform1f(U.uSpeckCell, dprOf());
+    gl.uniform1f(U.uN, Math.pow(2, 11 * p));        // 1 sample far down, 2048 when resolved
+    gl.uniform1f(U.uFinal, p < 0.9 ? 0 : (p - 0.9) / 0.1);
+    gl.uniform3fv(U.uGround, C.colours[0]);
+    gl.uniform3fv(U.uInk, C.colours[1]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (!C.tone) C.canvas.style.opacity = p > 0.995 ? "0" : "1";   // resolved: the JPEG itself shows
+  }
+
+  cards.forEach(makeCard);
+  const byEl = new Map(live.map((C) => [C.el, C]));
+  const visible = new Set();
+  const near = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) byEl.get(e.target).load(); }), { rootMargin: "900px 0px" });
+  const view = new IntersectionObserver((es) => es.forEach((e) => {
+    const C = byEl.get(e.target);
+    if (e.isIntersecting) { visible.add(C); update(C); } else visible.delete(C);
+  }));
+  live.forEach((C) => { near.observe(C.el); view.observe(C.el); });
+  let queued = false;
+  const frame = () => { queued = false; visible.forEach(update); };
+  const queue = () => { if (!queued) { queued = true; requestAnimationFrame(frame); } };
+  window.addEventListener("scroll", queue, { passive: true });
+  const ro = new ResizeObserver((es) => es.forEach((e) => { const C = byEl.get(e.target); if (C && C.ready) { C.size(); update(C); } }));
+  live.forEach((C) => ro.observe(C.el));
+  // a theme change swaps the trunk's JPEG: draw from the one now shown
+  const retheme = () => live.forEach((C) => { if (!C.tone && C.ready) { C.loading = false; C.ready = false; C.load(); } });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", retheme);
+  new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+})();
