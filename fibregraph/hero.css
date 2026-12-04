@@ -45,3 +45,45 @@
   .fg-bar { top: 2.3rem; }
   .fg-orient { top: 4.5rem; }
 }
+
+/* ---------- plates further down: the static studies, one per stretch of text ---------- */
+.fg-plate { margin: 0; display: grid; gap: 0.75rem; min-width: 0; }
+.fg-plate figcaption, .fg-band figcaption { font: 400 0.75rem/1.45 var(--mono); color: var(--ink-3); max-width: 40rem; }
+.fg-img { position: relative; }
+.fg-img img { display: block; width: 100%; height: auto; }
+.fg-scale { position: absolute; left: 0.9rem; bottom: 0.8rem; width: var(--w); display: grid; gap: 0.25rem;
+  font: 400 0.6875rem/1 var(--mono); color: var(--ink-2); pointer-events: none; }
+.fg-scale i { display: block; height: 5px; border: 1px solid currentColor; border-top: 0; }
+
+/* theme-matched pair: only the one shown is fetched (lazy + display:none) */
+.fg-plate .fg-d { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .fg-plate .fg-d { display: block; }
+  :root:not([data-theme="light"]) .fg-plate .fg-l { display: none; }
+}
+:root[data-theme="dark"] .fg-plate .fg-d { display: block; }
+:root[data-theme="dark"] .fg-plate .fg-l { display: none; }
+
+/* Code: the trunk stands beside the two short rows */
+.fg-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 24rem); gap: clamp(1.5rem, 4vw, 4rem); align-items: start; }
+.fg-trunk { margin-top: -0.5rem; }
+
+/* break between Open tools and Data: a night band in both themes */
+.fg-band { position: relative; margin: clamp(4rem, 8vw, 7rem) 0 0; background: var(--night); color: var(--thread); }
+.fg-band .fg-hud2 { color: #c9c6be; }
+.fg-band .fg-hud2 .tl, .fg-band .fg-hud2 .tr { top: 1rem; }
+.fg-band .fg-hud2 .tl { left: var(--gutter); }
+.fg-band .fg-hud2 .tr, .fg-band .fg-hud2 .br { right: var(--gutter); }
+.fg-band img { display: block; width: 100%; height: auto; }
+.fg-band .fg-scale { left: var(--gutter); bottom: auto; top: 2.6rem; color: #c9c6be; }
+.fg-band figcaption { padding: 0.9rem var(--gutter) 1.1rem; color: #c9c6be; max-width: none; }
+
+/* Data: the dome is a paper plate in both themes */
+.fg-dome { margin-bottom: 2rem; }
+.fg-dome .fg-img { background: var(--paper); }
+.fg-dome .fg-scale, .fg-dome .fg-hud2 { color: #3d3c38; }
+
+@media (max-width: 860px) {
+  .fg-pair { grid-template-columns: minmax(0, 1fr); }
+  .fg-trunk { max-width: 24rem; margin-top: 1rem; }
+}

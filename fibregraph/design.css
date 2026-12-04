@@ -1,0 +1,74 @@
+/* FibreGraph page: the mood board's design system, layered over css/site.css for this page only.
+   Black and white, tinted: warm paper and cool night. Grain on the page as on the images.
+   The same two faces as the site, set larger; mono for every unit, coordinate and label. */
+
+:root {
+  --ground: #edeae3;      /* paper */
+  --ink: #16161a;
+  --ink-2: #3d3c38;
+  --ink-3: #66645e;
+  --faint: #d3cfc6;       /* rules */
+  --paper: #edeae3;       /* fixed, for plates that stay paper in both themes */
+  --night: #0d0e10;       /* fixed, for the band that stays night in both themes */
+  --thread: #f4f1ea;
+  --grain: 0.07;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.05;
+  }
+}
+:root[data-theme="dark"] {
+  --ground: #0d0e10; --ink: #f4f1ea; --ink-2: #c9c6be; --ink-3: #9b9890; --faint: #2a2b2e; --grain: 0.05;
+}
+
+/* grain over the whole page, re-drawn a few times a second */
+body::after {
+  content: ""; position: fixed; inset: -50%; z-index: 20; pointer-events: none; opacity: var(--grain);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.2 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+@media (prefers-reduced-motion: no-preference) { body::after { animation: fg-grain 1s steps(6) infinite; } }
+@keyframes fg-grain {
+  0% { transform: translate(0, 0); } 20% { transform: translate(-3%, 2%); } 40% { transform: translate(2%, -3%); }
+  60% { transform: translate(-2%, -1%); } 80% { transform: translate(3%, 3%); } 100% { transform: translate(0, 0); }
+}
+
+/* sections: more air, larger heads */
+main > section:not(.hero) { padding-top: clamp(4rem, 8vw, 7rem); }
+main > section:not(.hero) > .sec-head { margin-bottom: 2rem; }
+h2 { font-weight: 600; font-size: clamp(1.9rem, 3.4vw, 3rem); line-height: 1.04; letter-spacing: -0.025em; text-wrap: balance; }
+.sec-head p { color: var(--ink-3); }
+
+/* rows: a fine rule above each, mono labels in capitals */
+.grid.rows, .grid.tight { row-gap: 0; }
+.grid.rows > div, .pubs > li { border-top: 1px solid var(--faint); padding-block: 0.8rem 0.9rem; }
+.grid dt, .pubs .y { font: 500 0.6875rem/1.9 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+.grid dd span, .pubs li span { color: var(--ink-3); }
+
+/* statement after the hero */
+main > section.fg-statement { padding-top: clamp(4rem, 8vw, 6.5rem); align-items: end; }
+.fg-statement > .fg-say { grid-column: 1 / span 1; }
+.fg-statement { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr) !important; }
+.fg-say { margin: 0; font-size: clamp(1.7rem, 3.3vw, 2.9rem); font-weight: 500; line-height: 1.1; letter-spacing: -0.025em; text-wrap: balance; max-width: 22ch; }
+.fg-say em { font-style: normal; color: var(--ink-3); }
+.fg-facts { grid-column: 2 !important; margin: 0; }
+.fg-facts > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 1rem; border-top: 1px solid var(--faint); padding-block: 0.55rem; }
+.fg-facts dt { font: 500 0.6875rem/1.9 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+.fg-facts dd { margin: 0; font: 400 0.875rem/1.6 var(--mono); font-variant-numeric: tabular-nums; }
+
+/* readouts on images: view top left, coordinates top right, scale bottom left, orientation bottom right */
+.fg-hud2 { position: absolute; inset: 0; pointer-events: none; font: 500 0.6875rem/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+.fg-hud2 > * { position: absolute; }
+.fg-hud2 .tl { top: 0.9rem; left: 0.9rem; }
+.fg-hud2 .tr { top: 0.9rem; right: 0.9rem; text-align: right; }
+.fg-hud2 .br { bottom: 0.9rem; right: 0.9rem; }
+.fg-orient2 { display: grid; grid-template-columns: repeat(3, auto); place-items: center; gap: 0 0.3rem; letter-spacing: 0; }
+.fg-orient2 b { width: 18px; height: 18px; border: 1px solid currentColor; border-radius: 50%; position: relative; }
+.fg-orient2 b::before { content: ""; position: absolute; left: 50%; top: 15%; bottom: 15%; border-left: 1px solid currentColor; }
+.fg-orient2 b::after { content: ""; position: absolute; top: 50%; left: 15%; right: 15%; border-top: 1px solid currentColor; }
+
+@media (max-width: 860px) {
+  .fg-statement { grid-template-columns: minmax(0, 1fr) !important; row-gap: 2rem; }
+  .fg-facts { grid-column: 1 !important; }
+  .fg-hud2 .tr { display: none; }
+}

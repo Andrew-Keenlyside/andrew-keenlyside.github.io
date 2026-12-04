@@ -7,8 +7,8 @@
 <meta name="description" content="FibreGraph: whole-brain structural connectivity in terabyte-scale synchrotron imaging of the human brain. Code, open tools and data.">
 <meta name="author" content="Andrew Keenlyside">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#e5e5e3" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#edeae3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0e10" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="FibreGraph">
 <meta property="og:description" content="Whole-brain structural connectivity in terabyte-scale synchrotron imaging. Code, open tools and data.">
 <meta property="og:type" content="website">
@@ -20,6 +20,7 @@
 <link rel="preload" href="hero/layers-a.webp" as="image" type="image/webp">
 <link rel="stylesheet" href="../css/fonts.css">
 <link rel="stylesheet" href="../css/site.css">
+<link rel="stylesheet" href="design.css">
 <link rel="stylesheet" href="hero.css">
 </head>
 <body>
@@ -60,7 +61,7 @@
       <span class="fg-hud fg-orient" aria-hidden="true"><span></span><span>S</span><span></span><span>P</span><b></b><span>A</span><span></span><span>I</span><span></span></span>
     </div>
     <figcaption class="readout">
-      <span class="ro-label">Streamlines from FibreGraph in donor S-21-46, seen from the left. The plane in focus moves from the left side of the brain to the right. 50&nbsp;&micro;m run, MNI152 space; move the pointer to move the light.</span>
+      <span class="ro-label">Streamlines from FibreGraph in donor S-21-46, seen from the left. The plane in focus moves from the left side of the brain to the right. 50&nbsp;&micro;m run, MNI152 space.</span>
       <span class="ro-controls">
         <label class="slice" for="slice">focus x <output id="slice-out">&minus;35.0</output>&nbsp;mm
           <input id="slice" type="range" min="-60" max="60" value="-35" step="1" aria-label="Plane of focus, left to right">
@@ -72,15 +73,36 @@
   </figure>
 </section>
 
+<section class="fg-statement" aria-label="About the images">
+  <p class="fg-say">Every line in these images is a streamline FibreGraph traced through one human brain. <em>Drawn in black and white, cropped close, built from grain.</em></p>
+  <dl class="fg-facts">
+    <div><dt>Donor</dt><dd>S-21-46, Human Organ Atlas</dd></div>
+    <div><dt>Imaging</dt><dd>HiP-CT, ESRF BM18, 19.57&nbsp;&micro;m</dd></div>
+    <div><dt>Run</dt><dd>FibreGraph, 50&nbsp;&micro;m</dd></div>
+    <div><dt>Space</dt><dd>MNI152, millimetres</dd></div>
+  </dl>
+</section>
+
 <section id="code" aria-labelledby="code-h">
   <div class="sec-head">
     <h2 id="code-h">Code</h2>
     <p>FibreGraph and its simulation package stay private until the first paper is out. Both will be released on GitHub.</p>
   </div>
-  <dl class="grid rows">
-    <div><dt>Framework</dt><dd><b>FibreGraph</b><span>Private until publication</span></dd></div>
-    <div><dt>Simulation</dt><dd><b>FibreGraph-Simulation</b><span>Private until publication</span></dd></div>
-  </dl>
+  <div class="fg-pair">
+    <dl class="grid rows">
+      <div><dt>Framework</dt><dd><b>FibreGraph</b><span>Private until publication</span></dd></div>
+      <div><dt>Simulation</dt><dd><b>FibreGraph-Simulation</b><span>Private until publication</span></dd></div>
+    </dl>
+    <figure class="fg-plate fg-trunk">
+      <div class="fg-img">
+        <img class="fg-l" src="img/trunk-light.jpg" width="1000" height="1462" loading="lazy" decoding="async" alt="Streamlines rising from the bottom edge as a single trunk and flaring upward and outward, drawn as ink stipple, with a few bold strands">
+        <img class="fg-d" src="img/trunk-dark.jpg" width="1000" height="1462" loading="lazy" decoding="async" alt="Streamlines rising from the bottom edge as a single trunk and flaring upward and outward, drawn as white stipple, with a few bold strands">
+        <span class="fg-scale" style="--w:15.625%"><i></i>10&nbsp;mm</span>
+        <span class="fg-hud2" aria-hidden="true"><span class="tl">Coronal &middot; right</span><span class="br fg-orient2"><span></span><span>S</span><span></span><span>L</span><b></b><span>R</span><span></span><span>I</span><span></span></span></span>
+      </div>
+      <figcaption>Descending streamlines, seen from the front. The 14 cleanest of the 2,382 that run from below &minus;30&nbsp;mm to above +25&nbsp;mm are drawn bold. Right hemisphere, x +6 to +70&nbsp;mm.</figcaption>
+    </figure>
+  </div>
 </section>
 
 <section id="tools" aria-labelledby="tools-h">
@@ -100,10 +122,27 @@
   </dl>
 </section>
 
+<figure class="fg-band" aria-labelledby="fg-band-cap">
+  <div class="fg-img">
+    <img src="img/arc-dark.jpg" width="2400" height="1071" loading="lazy" decoding="async" alt="The upper half of the brain seen from the side as white stipple on black: a bright vertical haze of fibres, with bold strands sweeping in from the lower left">
+    <span class="fg-scale" style="--w:11.36%"><i></i>20&nbsp;mm</span>
+    <span class="fg-hud2" aria-hidden="true"><span class="tl">Sagittal &middot; upper brain</span><span class="tr">y &minus;104 &rarr; +72 mm<br>z &minus;8 &rarr; +71 mm</span><span class="br fg-orient2"><span></span><span>S</span><span></span><span>P</span><b></b><span>A</span><span></span><span>I</span><span></span></span></span>
+  </div>
+  <figcaption id="fg-band-cap">The upper brain from the side, lit from above. Left hemisphere sharp, right hemisphere blurred and dimmed.</figcaption>
+</figure>
+
 <section id="data" aria-labelledby="data-h">
   <div class="sec-head">
     <h2 id="data-h">Data</h2>
   </div>
+  <figure class="fg-plate fg-dome">
+    <div class="fg-img">
+      <img src="img/dome-light.jpg" width="1800" height="975" loading="lazy" decoding="async" alt="The upper half of the brain seen from the front as ink stipple on paper: a dome of fibres split by the gap between the hemispheres, cut flat by the bottom edge">
+      <span class="fg-scale" style="--w:13.33%"><i></i>20&nbsp;mm</span>
+      <span class="fg-hud2" aria-hidden="true"><span class="tl">Coronal &middot; upper brain</span><span class="tr">x &minus;75 &rarr; +75 mm<br>z &minus;3 &rarr; +78 mm</span><span class="br fg-orient2"><span></span><span>S</span><span></span><span>L</span><b></b><span>R</span><span></span><span>I</span><span></span></span></span>
+    </div>
+    <figcaption>Donor S-21-46 from the front, upper brain. FibreGraph streamlines at 50&nbsp;&micro;m.</figcaption>
+  </figure>
   <dl class="grid rows tight two">
     <div><dt>HiP-CT</dt><dd><a href="https://doi.org/10.15151/ESRF-DC-2222698126"><b>Whole brain, donor S-21-46</b></a><span>Human Organ Atlas, ESRF BM18. The brain shown above</span></dd></div>
     <div><dt>Atlas</dt><dd><a href="https://human-organ-atlas.esrf.fr"><b>Human Organ Atlas</b></a><span>Public HiP-CT of whole human organs</span></dd></div>

@@ -262,9 +262,10 @@ void main() {
       if (focus <= FMIN) { focus = FMIN; dir = 1; }
       dirty = true;
     }
-    let target = pointer;
-    if (!target) target = reduce.matches ? home : [home[0] + 14 * Math.sin(t / 7600), home[1] + 7 * Math.sin(t / 5900)];
-    const k = reduce.matches ? 1 : Math.min(1, dt * 4);
+    // the light leans a fifth of the way towards the mouse, slowly; otherwise it drifts a little near home
+    let target = pointer ? [home[0] + 0.2 * (pointer[0] - home[0]), home[1] + 0.2 * (pointer[1] - home[1])] : null;
+    if (!target) target = reduce.matches ? home : [home[0] + 5 * Math.sin(t / 7600), home[1] + 2.5 * Math.sin(t / 5900)];
+    const k = reduce.matches ? 1 : Math.min(1, dt * 1.5);
     const ny = light[0] + (target[0] - light[0]) * k, nz = light[1] + (target[1] - light[1]) * k;
     if (Math.abs(ny - light[0]) + Math.abs(nz - light[1]) > 0.01) { light = [ny, nz]; dirty = true; }
     if (!reduce.matches && t - lastBoil > 125) { lastBoil = t; noiseOff = [Math.random(), Math.random()]; dirty = true; }

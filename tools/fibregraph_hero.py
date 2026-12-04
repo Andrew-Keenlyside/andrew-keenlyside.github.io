@@ -191,7 +191,7 @@ for n in nodes:
 M = np.asarray(M.resize((Ws, Hs), Image.LANCZOS), np.float32) / 255
 S = np.maximum(S, M)
 Image.fromarray((noise_tex * 255).astype(np.uint8)).convert("RGB").save(f"{args.out}/noise.webp", **WEBP)
-for name, ground, ink in [("light", (229, 229, 227), (17, 17, 17)), ("dark", (13, 13, 13), (236, 236, 234))]:
+for name, ground, ink in [("light", (237, 234, 227), (22, 22, 26)), ("dark", (13, 14, 16), (244, 241, 234))]:   # fibregraph/design.css paper / night
     g, k_ = np.array(ground) / 255, np.array(ink) / 255
     Image.fromarray(((g + (k_ - g) * S[..., None]) * 255).astype(np.uint8)).save(
         f"{args.out}/static-{name}.jpg", quality=80, optimize=True, progressive=True)
