@@ -83,7 +83,7 @@
 
 // Image cards build up out of nothing as they scroll into view, as an alternative to fading in: like a
 // progressive path-traced render, sparse samples land on the bare ground in the image's shape, fill in,
-// and their noise falls away, until the card is clean once half of it is in view. Scrubbed
+// and their noise falls away, until the card is clean once three quarters of it are in view. Scrubbed
 // to the scroll (scrolling back up takes it back towards nothing); the noise is fixed per card, so it
 // builds and resolves without boiling. Draws only while the scroll position changes.
 // The arc is drawn at the screen's own pixels from its tone (img/arc-tone.webp) with the hero's grain, so
@@ -265,12 +265,11 @@ void main() {
     return C;
   }
 
-  // how far the card has risen into view: 0 with its top at the bottom of the screen, 1 once half of it
-  // is in view (its middle at the bottom of the screen); a card taller than the screen: once its top half
-  // of a screen is in
+  // how far the card has risen into view: 0 with its top at the bottom of the screen, 1 once three
+  // quarters of it are in view (a card taller than the screen: three quarters of a screen)
   function progress(el) {
     const r = el.getBoundingClientRect(), vh = window.innerHeight;
-    return Math.min(1, Math.max(0, (vh - r.top) / Math.min(r.height / 2, vh / 2)));
+    return Math.min(1, Math.max(0, (vh - r.top) / Math.min(0.75 * r.height, 0.75 * vh)));
   }
   const REVEAL = 1100;
   function update(C) {
@@ -350,3 +349,98 @@ void main() {
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", retheme);
   new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 })();
+
+// A vertical rule in the gap between the code repositories and the trunk image, continuing down the page
+// on the same line (the lists below are aligned to it; images pass over it). It draws itself downward as
+// the page scrolls, its tip at the top of the bottom quarter of the screen, and runs back on the way up.
+// Shown only where the page has two columns. Reduced motion: drawn in full.
+(() => {
+  "use strict";
+  const pair = document.querySelector(".fg-pair"), trunk = document.querySelector(".fg-trunk"), main = document.querySelector("main");
+  if (!pair || !trunk || !main) return;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const rule = document.createElement("div");
+  rule.className = "fg-rule";
+  rule.setAttribute("aria-hidden", "true");
+  rule.innerHTML = "<i></i><b></b>";
+  main.prepend(rule);
+  const line = rule.querySelector("i"), tip = rule.querySelector("b");
+  let top = 0, len = 0, on = false;
+  function place() {
+    const dl = pair.querySelector("dl"), m = main.getBoundingClientRect();
+    const a = dl.getBoundingClientRect(), t = trunk.getBoundingClientRect();
+    on = t.left > a.right + 8 && window.innerWidth > 1100;           // two columns side by side
+    rule.hidden = !on;
+    if (!on) return;
+    const x = (a.right + t.left) / 2 - m.left;
+    top = Math.min(a.top, t.top) - m.top;
+    len = m.height - top;
+    Object.assign(rule.style, { left: x.toFixed(1) + "px", top: top.toFixed(0) + "px", height: len.toFixed(0) + "px" });
+    document.documentElement.style.setProperty("--fg-track", Math.max(0, a.right - a.left).toFixed(0) + "px");
+    draw();
+  }
+  function draw() {
+    if (!on) return;
+    const m = main.getBoundingClientRect();
+    const reach = reduce ? len : Math.min(len, Math.max(0, window.innerHeight * 0.75 - (m.top + top)));
+    line.style.transform = `scaleY(${(reach / len).toFixed(4)})`;
+    tip.style.transform = `translateY(${reach.toFixed(1)}px)`;
+    tip.style.opacity = reach > 0 && reach < len ? "1" : "0";
+  }
+  let queued = false;
+  window.addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } }, { passive: true });
+  new ResizeObserver(place).observe(main);
+  document.fonts?.ready.then(place);
+  place();
+})();
+
+// Text below the hero comes in out of noise as it rises through the bottom quarter of the screen: a
+// random dissolve, from no pixels of the text to all of them, scrubbed to the scroll and reversible. The
+// words are always in the page (a mask only hides pixels); reduced motion or no script: they stand.
+(() => {
+  "use strict";
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const blocks = [...document.querySelectorAll([
+    ".fg-statement .fg-say", ".fg-statement .fg-facts > div",
+    "main > section:not(.hero):not(.fg-statement) .sec-head > *", "main > section:not(.hero) dl.grid > div",
+    ".pubs > li", "#contact .mail", "#contact .links", ".fg-plate figcaption", ".fg-band figcaption", ".foot p",
+  ].join(","))];
+  if (!blocks.length) return;
+  // 24 masks from one random image (256 px, one value per CSS pixel): mask k shows the pixels whose value
+  // is below k / 24, so each step adds new random pixels to those already shown
+  const S = 256, LEVELS = 24, masks = [];
+  const rnd = new Uint8Array(S * S);
+  for (let o = 0; o < rnd.length; o += 65536) crypto.getRandomValues(rnd.subarray(o, o + 65536));
+  const c = document.createElement("canvas"); c.width = c.height = S;
+  const ctx = c.getContext("2d");
+  const make = (k) => new Promise((res) => {
+    const img = ctx.createImageData(S, S), d = img.data, cut = (k / LEVELS) * 256;
+    for (let p = 0; p < rnd.length; p++) { d[4 * p] = d[4 * p + 1] = d[4 * p + 2] = 0; d[4 * p + 3] = rnd[p] < cut ? 255 : 0; }
+    ctx.putImageData(img, 0, 0);
+    c.toBlob((b) => res(`url(${URL.createObjectURL(b)})`));
+  });
+  Promise.all(Array.from({ length: LEVELS }, (_, k) => make(k))).then((urls) => {
+    masks.push(...urls);
+    const state = new Map(blocks.map((el) => [el, -1]));
+    const set = (el, k) => {
+      if (state.get(el) === k) return;
+      state.set(el, k);
+      const m = k >= LEVELS ? "" : masks[k];
+      el.style.maskImage = m; el.style.webkitMaskImage = m;
+      el.style.maskSize = el.style.webkitMaskSize = m ? `${S}px ${S}px` : "";
+    };
+    const update = () => {
+      const vh = window.innerHeight;
+      for (const el of blocks) {
+        const t = el.getBoundingClientRect().top;
+        const p = Math.min(1, Math.max(0, (vh - t) / (0.25 * vh)));   // 0 at the bottom edge, 1 a quarter up
+        set(el, Math.round(p * LEVELS));
+      }
+    };
+    let queued = false;
+    window.addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; update(); }); } }, { passive: true });
+    window.addEventListener("resize", update);
+    update();
+  });
+})();
+

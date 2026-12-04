@@ -40,12 +40,6 @@ html.fg-enter.fg-enter-go .fg-field .readout, html.fg-enter.fg-enter-go .fg-hud 
 /* instrument readouts on the image */
 .fg-hud { position: absolute; pointer-events: none; font: 400 0.75rem/1.45 var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .fg-coord { top: 1rem; right: var(--gutter); text-align: right; white-space: pre; min-height: 1.45em; }
-.fg-bar { right: var(--gutter); top: 2.6rem; display: grid; gap: 0.3rem; justify-items: end; }
-.fg-bar i { display: block; height: 5px; border: 1px solid currentColor; border-top: 0; }
-.fg-orient { right: var(--gutter); top: 4.9rem; display: grid; grid-template-columns: repeat(3, auto); place-items: center; gap: 0 0.3rem; font-size: 0.6875rem; }
-.fg-orient b { width: 18px; height: 18px; border: 1px solid currentColor; border-radius: 50%; position: relative; }
-.fg-orient b::before { content: ""; position: absolute; left: 50%; top: 15%; bottom: 15%; border-left: 1px solid currentColor; }
-.fg-orient b::after { content: ""; position: absolute; top: 50%; left: 15%; right: 15%; border-top: 1px solid currentColor; }
 
 .fg-field .readout { position: absolute; right: 0; bottom: clamp(1.25rem, 2.5vh, 2rem); z-index: 3; max-width: min(40rem, 52%); }
 .slice output { min-width: 5.5ch; }
@@ -56,9 +50,7 @@ html.fg-enter.fg-enter-go .fg-field .readout, html.fg-enter.fg-enter-go .fg-hud 
   .fg-stage { position: relative; inset: auto; aspect-ratio: 4 / 3; max-height: 70svh; width: 100%; }
   .fg-field .readout { position: static; max-width: none; padding-bottom: 0.5rem; }
   .fg-coord { top: 0.75rem; }
-  .fg-bar { top: 2.3rem; }
-  .fg-orient { top: 4.5rem; }
-}
+    }
 
 /* ---------- plates further down: the static studies, one per stretch of text ---------- */
 .fg-plate { margin: 0; display: grid; gap: 0.75rem; min-width: 0; }

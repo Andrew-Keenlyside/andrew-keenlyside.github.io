@@ -15,7 +15,6 @@
   const out = document.getElementById("slice-out");
   const pauseBtn = document.getElementById("pause");
   const coord = document.getElementById("fg-coord");
-  const bar = document.getElementById("fg-bar");
   const heroText = document.querySelector(".hero-text");
   const base = field.dataset.base;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -276,7 +275,6 @@ void main() {
     };
     boxes = [rect([...field.querySelectorAll(".readout > *")]), rect([...stage.querySelectorAll(".fg-hud")])];
 
-    bar.querySelector("i").style.width = (20 * pxmm / dpr).toFixed(1) + "px";
     drawStrands(r.width, r.height);
     dirty = true;
     if (ready) render();   // a resized canvas is blank until drawn: draw now, not next frame
