@@ -94,9 +94,11 @@ void main() {
   uvec2 cell = uvec2(floor(fc / uCell));
   float phase = float(pcg3d(uvec3(cell, 7u)).x >> 8u) / 16777216.0;
   uint epoch = uint(floor(uTime / 1.6 + phase));
-  float n = float(pcg3d(uvec3(cell, epoch)).y >> 8u) / 16777216.0;
-  float B = float(n < tt);   // strict: zero tone prints nothing
-  float ink = clamp(0.72 * B + 0.28 * T, 0.0, 1.0);
+  uvec3 h = pcg3d(uvec3(cell, epoch));
+  float n = float(h.y >> 8u) / 16777216.0;
+  float strength = 0.45 + 0.55 * float(h.z >> 8u) / 16777216.0;   // each dot its own grey
+  float B = tt > 0.0 ? smoothstep(n - 0.2, n + 0.2, tt) : 0.0;   // soft threshold: cells near it print grey
+  float ink = clamp(0.64 * B * strength + 0.36 * T, 0.0, 1.0);
   colour = vec4(mix(uGround, uInk, ink), 1.0);
 }`;
 
