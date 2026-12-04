@@ -4,7 +4,8 @@ Cropped compositions, a few bold strands over a faint mass, density glow, tone m
 depth from the third axis, nodes only at strand ends (the mood board's version 3 studies).
 
 Usage: python tools/fibregraph_plates.py TRK OUTDIR [trunk arc dome]
-Writes per plate: <name>-dark.jpg and/or <name>-light.jpg. Set PALETTE=site for the plain site
+Writes per plate: <name>-dark.jpg and/or <name>-light.jpg (the arc at its web width, 2400 px, with
+the live hero's grain so the two match; the others at render size with clumped stipple). Set PALETTE=site for the plain site
 greys; the default is the page's paper and night.
 """
 import sys, json, numpy as np, nibabel as nib
@@ -161,6 +162,21 @@ def place_nodes(strands, axes, crop, W, H, k=10, seed=0):
     return nodes
 
 
+def hero_grain(T, seed):
+    """Grain as fibregraph/hero.js draws it: per pixel a random threshold and a random strength, a soft
+    threshold that narrows towards tone 0 and 1 (so its mean is the tone), then 36 % continuous tone."""
+    r = np.random.default_rng(seed)
+    n = r.random(T.shape, dtype=np.float32)
+    strength = 0.45 + 0.55 * r.random(T.shape, dtype=np.float32)
+    tt = np.clip(T, 0, 1) ** 1.15
+    w = np.maximum(1e-4, np.minimum(0.4, 2 * np.minimum(tt, 1 - tt)))
+    B = np.clip((tt - n) / w + 0.5, 0, 1)
+    return np.clip(0.64 * B * strength + 0.36 * np.clip(T, 0, 1), 0, 1)
+
+
+HERO_GRAIN = {"arc": 2400}   # plates drawn with the hero's grain, at this output width (the web size)
+
+
 def compose(name, W, H, axes, depth_axis, near_is_less, crop, mass, strands_from, light, k_tone,
             strand_n=14, min_len=40, max_tort=1.35, sep=2.5, node_k=9, prefer=None, ground=0.10,
             variants=("dark", "light"), seed=0):
@@ -182,8 +198,13 @@ def compose(name, W, H, axes, depth_axis, near_is_less, crop, mass, strands_from
     widths = list(np.linspace(2.6, 1.3, len(strands)))
     M = strand_layer(W, H, strands, axes, crop, "black", widths, nodes)
     T = T + 0.35 * gaussian_filter(M, 5)          # strands glow a little
-    S = stipple(np.clip(T, 0, 1), seed + 100)
-    S = np.maximum(S, M * 0.97)                    # strands and nodes crisp over the grain
+    if name in HERO_GRAIN:                         # the live hero's grain, one random value per output pixel
+        tw = HERO_GRAIN[name]; th = int(round(H * tw / W))
+        rs = lambda x: np.asarray(Image.fromarray(np.clip(x, 0, 1).astype(np.float32), "F").resize((tw, th), Image.LANCZOS))
+        S = np.maximum(hero_grain(rs(T), seed + 200), rs(M) * 0.97)
+    else:
+        S = stipple(np.clip(T, 0, 1), seed + 100)
+        S = np.maximum(S, M * 0.97)                # strands and nodes crisp over the grain
     outs = {}
     for v in variants:
         if v == "dark":

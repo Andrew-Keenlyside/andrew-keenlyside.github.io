@@ -123,11 +123,15 @@ void main() {
   for (const n of ["tA", "tB", "tN0", "tN1", "uMixT", "uNoiseSize", "uCell", "uRes", "uOrigin", "uFade", "uExtent", "uBox0", "uBox1",
     "uLight", "uGround", "uInk", "uPxmm", "uTexPxmm", "uFeather", "uGain", "uLod", "uW"]) U[n] = gl.getUniformLocation(prog, n);
 
-  async function texture(unit, url, mip) {
+  async function decoded(url) {
     const img = new Image();
     img.decoding = "async";
     img.src = url;
     await img.decode();
+    return img;
+  }
+  async function texture(unit, src, mip) {
+    const img = typeof src === "string" ? await decoded(src) : src;
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -173,10 +177,10 @@ void main() {
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, noise.tex[1 - noise.cur]);
   }
   let ground = [0.9, 0.9, 0.9], ink = [0.07, 0.07, 0.07];
-  let dirty = true, last = 0, ready = false, drawn = false;
+  let dirty = true, last = 0, ready = false;
   // load order: the bold strands trace first, then the text and the stipple come in
   let enterAt = 0, texAt = 0, gain = reduce.matches ? 1 : 0;
-  const TRACE = 1200, DEVELOP = 900;
+  const TRACE = 1500, DEVELOP = 900;   // the last strand finishes tracing at about 1.4 s (hero.css)
   const go = () => document.documentElement.classList.add("fg-enter-go");
   const FMIN = -60, FMAX = 60;
 
@@ -229,31 +233,52 @@ void main() {
     else { gl.clearColor(ground[0], ground[1], ground[2], 1); gl.clear(gl.COLOR_BUFFER_BIT); }   // bare ground while the strands trace
   }
 
-  // bold strands and nodes, in CSS pixels, masked like the stipple
+  // bold strands and nodes, in CSS pixels, masked like the stipple. Built once; a resize or a late
+  // font or texture only moves them, so the trace on load is never restarted or cut short.
+  const NS = "http://www.w3.org/2000/svg";
+  let lines = null, paths = [], dots = [];
+  const node = (tag, attrs, parent) => {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    parent.append(e);
+    return e;
+  };
+  function buildStrands() {
+    svg.innerHTML = `<defs>
+      <linearGradient id="fg-fade" gradientUnits="userSpaceOnUse" x1="-2" x2="-1" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
+      <filter id="fg-blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="28"/></filter>
+      <mask id="fg-mask" maskUnits="userSpaceOnUse"><rect class="fg-mask-all" fill="url(#fg-fade)"/>
+        <g filter="url(#fg-blur)"><rect class="fg-box" fill="#000"/><rect class="fg-box" fill="#000"/></g></mask>
+    </defs>`;
+    lines = node("g", { mask: "url(#fg-mask)", class: "fg-lines" }, svg);
+    paths = art.strands.map((st, i) => node("path", { pathLength: 1, style: `--i:${i}` }, lines));
+    art.nodes.forEach((n, i) => {
+      const at = (cls) => ({ class: cls, style: `--i:${i}` });
+      const parts = n.kind === "dot" ? [["dot", 1]] : n.kind === "ring" ? [["ring", 1]] : [["dot", 0.32], ["ring", 1], ["halo", 1.7]];
+      for (const [cls, k] of parts) dots.push({ n, k, el: node("circle", at(cls), lines) });
+    });
+  }
   function drawStrands(w, h) {
+    if (!lines) buildStrands();
     const s = view.pxmm / view.dpr;
     const X = (y) => ((y - view.y0) * s).toFixed(1), Y = (z) => ((view.z1 - z) * s).toFixed(1);
     svg.setAttribute("viewBox", `0 0 ${w.toFixed(1)} ${h.toFixed(1)}`);
-    const f0 = fade[0] / view.dpr, f1 = fade[1] / view.dpr;
-    const box = (b) => b[2] < 0 ? "" : `<rect x="${b[0] / view.dpr}" y="${b[1] / view.dpr}" width="${(b[2] - b[0]) / view.dpr}" height="${(b[3] - b[1]) / view.dpr}" fill="#000"/>`;
-    let html = `<defs>
-      <linearGradient id="fg-fade" gradientUnits="userSpaceOnUse" x1="${f1 > f0 ? f0 : -2}" x2="${f1 > f0 ? f1 : -1}" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
-      <filter id="fg-blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="28"/></filter>
-      <mask id="fg-mask" maskUnits="userSpaceOnUse" x="-50" y="-50" width="${w + 100}" height="${h + 100}">
-        <rect x="-50" y="-50" width="${w + 100}" height="${h + 100}" fill="url(#fg-fade)"/>
-        <g filter="url(#fg-blur)">${box(boxes[0])}${box(boxes[1])}</g>
-      </mask></defs><g mask="url(#fg-mask)" class="fg-lines${drawn ? " on" : ""}">`;
+    const f0 = fade[0] / view.dpr, f1 = fade[1] / view.dpr, g = svg.querySelector("#fg-fade");
+    g.setAttribute("x1", f1 > f0 ? f0 : -2); g.setAttribute("x2", f1 > f0 ? f1 : -1);
+    const all = { x: -50, y: -50, width: w + 100, height: h + 100 };
+    for (const el of [svg.querySelector("#fg-mask"), svg.querySelector(".fg-mask-all")]) for (const k in all) el.setAttribute(k, all[k]);
+    svg.querySelectorAll(".fg-box").forEach((el, i) => {
+      const b = boxes[i], none = b[2] < 0;
+      el.setAttribute("x", none ? 0 : b[0] / view.dpr); el.setAttribute("y", none ? 0 : b[1] / view.dpr);
+      el.setAttribute("width", none ? 0 : (b[2] - b[0]) / view.dpr); el.setAttribute("height", none ? 0 : (b[3] - b[1]) / view.dpr);
+    });
     art.strands.forEach((st, i) => {
-      const d = "M" + st.p.map(([y, z]) => `${X(y)} ${Y(z)}`).join(" L");
-      html += `<path d="${d}" pathLength="1" stroke-width="${Math.max(0.7, st.w * s).toFixed(2)}" style="--i:${i}"/>`;
+      paths[i].setAttribute("d", "M" + st.p.map(([y, z]) => `${X(y)} ${Y(z)}`).join(" L"));
+      paths[i].setAttribute("stroke-width", Math.max(0.7, st.w * s).toFixed(2));
     });
-    art.nodes.forEach((n, i) => {
-      const cx = X(n.y), cy = Y(n.z), r = n.r * s, at = `style="--i:${i}"`;
-      if (n.kind === "dot") html += `<circle class="dot" cx="${cx}" cy="${cy}" r="${r.toFixed(2)}" ${at}/>`;
-      if (n.kind === "ring") html += `<circle class="ring" cx="${cx}" cy="${cy}" r="${r.toFixed(2)}" ${at}/>`;
-      if (n.kind === "target") html += `<circle class="dot" cx="${cx}" cy="${cy}" r="${(r * 0.32).toFixed(2)}" ${at}/><circle class="ring" cx="${cx}" cy="${cy}" r="${r.toFixed(2)}" ${at}/><circle class="halo" cx="${cx}" cy="${cy}" r="${(r * 1.7).toFixed(2)}" ${at}/>`;
-    });
-    svg.innerHTML = html + "</g>";
+    for (const { n, k, el } of dots) {
+      el.setAttribute("cx", X(n.y)); el.setAttribute("cy", Y(n.z)); el.setAttribute("r", (n.r * s * k).toFixed(2));
+    }
   }
 
   function render() {
@@ -349,8 +374,7 @@ void main() {
     // 1. the strands trace on the bare ground
     enterAt = performance.now();
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      drawn = true;
-      svg.querySelector(".fg-lines")?.classList.add("on");
+      lines?.classList.add("on");
     }));
     // 2. the text comes in once they have been traced
     setTimeout(go, reduce.matches ? 0 : TRACE);
@@ -375,12 +399,14 @@ void main() {
     canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); fallback(); go(); });
     requestAnimationFrame(tick);
 
-    // 3. the stipple develops once its textures are in and the strands have been traced
+    // 3. the stipple develops once its textures are in and the strands have been traced. The images
+    //    decode off the main thread during the trace and go to the GPU only after it, so it never stutters.
     try {
-      await Promise.all([
-        texture(0, base + "layers-a.webp", true),
-        texture(1, base + "layers-b.webp", true),
-      ]);
+      const [ia, ib] = await Promise.all([decoded(base + "layers-a.webp"), decoded(base + "layers-b.webp")]);
+      const wait = enterAt + TRACE - performance.now();
+      if (wait > 0 && !reduce.matches) await new Promise((r) => setTimeout(r, wait));
+      await texture(0, ia, true);
+      await texture(1, ib, true);
     } catch (e) { console.warn("FibreGraph hero:", e); fallback(); go(); return; }
     gl.uniform1i(U.tA, 0); gl.uniform1i(U.tB, 1); gl.uniform1i(U.tN0, 2); gl.uniform1i(U.tN1, 3);
     texAt = performance.now();
