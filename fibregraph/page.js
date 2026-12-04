@@ -350,50 +350,6 @@ void main() {
   new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 })();
 
-// A vertical rule in the gap between the code repositories and the trunk image, continuing down the page
-// on the same line (the lists below are aligned to it; images pass over it). It draws itself downward as
-// the page scrolls, its tip at the top of the bottom quarter of the screen, and runs back on the way up.
-// Shown only where the page has two columns. Reduced motion: drawn in full.
-(() => {
-  "use strict";
-  const pair = document.querySelector(".fg-pair"), trunk = document.querySelector(".fg-trunk"), main = document.querySelector("main");
-  if (!pair || !trunk || !main) return;
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const rule = document.createElement("div");
-  rule.className = "fg-rule";
-  rule.setAttribute("aria-hidden", "true");
-  rule.innerHTML = "<i></i><b></b>";
-  main.prepend(rule);
-  const line = rule.querySelector("i"), tip = rule.querySelector("b");
-  let top = 0, len = 0, on = false;
-  function place() {
-    const dl = pair.querySelector("dl"), m = main.getBoundingClientRect();
-    const a = dl.getBoundingClientRect(), t = trunk.getBoundingClientRect();
-    on = t.left > a.right + 8 && window.innerWidth > 1100;           // two columns side by side
-    rule.hidden = !on;
-    if (!on) return;
-    const x = (a.right + t.left) / 2 - m.left;
-    top = Math.min(a.top, t.top) - m.top;
-    len = m.height - top;
-    Object.assign(rule.style, { left: x.toFixed(1) + "px", top: top.toFixed(0) + "px", height: len.toFixed(0) + "px" });
-    document.documentElement.style.setProperty("--fg-track", Math.max(0, a.right - a.left).toFixed(0) + "px");
-    draw();
-  }
-  function draw() {
-    if (!on) return;
-    const m = main.getBoundingClientRect();
-    const reach = reduce ? len : Math.min(len, Math.max(0, window.innerHeight * 0.75 - (m.top + top)));
-    line.style.transform = `scaleY(${(reach / len).toFixed(4)})`;
-    tip.style.transform = `translateY(${reach.toFixed(1)}px)`;
-    tip.style.opacity = reach > 0 && reach < len ? "1" : "0";
-  }
-  let queued = false;
-  window.addEventListener("scroll", () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } }, { passive: true });
-  new ResizeObserver(place).observe(main);
-  document.fonts?.ready.then(place);
-  place();
-})();
-
 // Text below the hero comes in out of noise as it rises through the bottom quarter of the screen: a
 // random dissolve, from no pixels of the text to all of them, scrubbed to the scroll and reversible. The
 // words are always in the page (a mask only hides pixels); reduced motion or no script: they stand.

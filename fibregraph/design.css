@@ -81,16 +81,3 @@ html.fg-js body, html.fg-js .top { background-image: var(--fg-grain); background
 :root { --wh-rest: #6f6d66; }   /* 4.3:1 on paper */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --wh-rest: #7a7872; } }
 :root[data-theme="dark"] { --wh-rest: #7a7872; }
-
-/* the vertical rule (page.js): in the gap between the code repositories and the trunk image, down the
-   page; it draws itself downward with the scroll, a small node at its tip */
-main { position: relative; }
-.fg-rule { position: absolute; width: 1px; pointer-events: none; }
-.fg-rule i { position: absolute; inset: 0; background: var(--ink-3); opacity: 0.55; transform-origin: top; transform: scaleY(0); }
-.fg-rule b { position: absolute; left: -2.5px; top: -2.5px; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-2); opacity: 0; }
-/* everything below the hero keeps to the left of the rule, or to the right column beside it */
-@media (min-width: 1101px) {
-  #tools .two, #data .two { grid-template-columns: minmax(0, 1fr) minmax(14rem, 24rem); column-gap: clamp(1.5rem, 4vw, 4rem); }
-  main > section:not(.hero) .sec-head p, #papers .pubs, #contact .mail, #contact .links, .foot p, .fg-dome figcaption { max-width: var(--fg-track, 40rem); }
-  #contact .mail { font-size: clamp(1.35rem, 2vw, 1.9rem); }
-}
