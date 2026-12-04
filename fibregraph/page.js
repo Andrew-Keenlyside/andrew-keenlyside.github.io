@@ -36,3 +36,47 @@
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", paint);
   new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 })();
+
+// The dealt moment (word-highlight): the statement after the hero rests in grey and turns to ink word
+// by word as it crosses the middle of the screen, and back on the way up. Scrubbed to the scrollbar,
+// nothing else on the page moves with the scroll. Reduced motion and no script: the statement in ink.
+(() => {
+  "use strict";
+  const text = document.querySelector('[data-moment="word-highlight"]');
+  if (!text || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const words = [];
+  const split = (node) => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 3) {
+        const frag = document.createDocumentFragment();
+        for (const part of child.textContent.split(/(\s+)/)) {
+          if (!part) continue;
+          if (/^\s+$/.test(part)) { frag.append(part); continue; }
+          const w = document.createElement("span");
+          w.className = "fg-w"; w.textContent = part;
+          frag.append(w); words.push(w);
+        }
+        child.replaceWith(frag);
+      } else if (child.nodeType === 1) split(child);
+    }
+  };
+  split(text);
+  text.classList.add("fg-wh");
+  const FROM = 0.85, TO = 0.45;   // the statement's top at 85 % of the screen turns the first word, its bottom at 45 % the last
+  let n = -1, queued = false;
+  const update = () => {
+    queued = false;
+    const r = text.getBoundingClientRect(), vh = window.innerHeight;
+    const start = vh * FROM, end = vh * TO;
+    const t = Math.min(1, Math.max(0, (start - r.top) / Math.max(1, start - end + r.height)));
+    const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+    const k = atEnd ? words.length : Math.round(t * words.length);
+    if (k === n) return;
+    n = k;
+    words.forEach((w, i) => w.classList.toggle("is-on", i < k));
+  };
+  const queue = () => { if (!queued) { queued = true; requestAnimationFrame(update); } };
+  window.addEventListener("scroll", queue, { passive: true });
+  window.addEventListener("resize", queue);
+  update();
+})();

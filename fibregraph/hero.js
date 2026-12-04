@@ -31,7 +31,7 @@
   }
 
   const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
-  if (!gl) { fallback(); return; }
+  if (!gl) { fallback(); document.documentElement.classList.add("fg-enter-go"); return; }
 
   // ---------- shader ----------
   const VS = `#version 300 es
@@ -44,7 +44,7 @@ uniform vec2 uNoiseSize;
 uniform vec2 uRes, uOrigin, uFade;
 uniform vec4 uExtent, uBox0, uBox1;
 uniform vec3 uLight, uGround, uInk;
-uniform float uPxmm, uTexPxmm, uFeather, uLod[5], uW[5];
+uniform float uPxmm, uTexPxmm, uFeather, uGain, uLod[5], uW[5];
 out vec4 colour;
 
 // low (not zero) inside a box where text sits, rising softly to 1 well outside it
@@ -77,7 +77,7 @@ void main() {
   float d = length(mm - uLight.xy) / uLight.z;
   float lf = exp(-d * d);
   float lit = 0.22 + 0.78 * lf;
-  float T = (0.08 * lf + mass * lit + 0.25 * glow * lf) * inside;
+  float T = (0.08 * lf + mass * lit + 0.25 * glow * lf) * inside * uGain;   // uGain: the stipple develops on load
   if (uFade.y > uFade.x) T *= smoothstep(uFade.x, uFade.y, fc.x);
   T *= clearOf(uBox0, fc) * clearOf(uBox1, fc);
   T = clamp(T, 0.0, 1.0);
@@ -111,7 +111,7 @@ void main() {
     gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-  } catch (e) { console.warn("FibreGraph hero:", e); fallback(); return; }
+  } catch (e) { console.warn("FibreGraph hero:", e); fallback(); document.documentElement.classList.add("fg-enter-go"); return; }
   gl.useProgram(prog);
   gl.bindVertexArray(gl.createVertexArray());
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -121,7 +121,7 @@ void main() {
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const U = {};
   for (const n of ["tA", "tB", "tN0", "tN1", "uMixT", "uNoiseSize", "uCell", "uRes", "uOrigin", "uFade", "uExtent", "uBox0", "uBox1",
-    "uLight", "uGround", "uInk", "uPxmm", "uTexPxmm", "uFeather", "uLod", "uW"]) U[n] = gl.getUniformLocation(prog, n);
+    "uLight", "uGround", "uInk", "uPxmm", "uTexPxmm", "uFeather", "uGain", "uLod", "uW"]) U[n] = gl.getUniformLocation(prog, n);
 
   async function texture(unit, url, mip) {
     const img = new Image();
@@ -174,6 +174,10 @@ void main() {
   }
   let ground = [0.9, 0.9, 0.9], ink = [0.07, 0.07, 0.07];
   let dirty = true, last = 0, ready = false, drawn = false;
+  // load order: the bold strands trace first, then the text and the stipple come in
+  let enterAt = 0, texAt = 0, gain = reduce.matches ? 1 : 0;
+  const TRACE = 1200, DEVELOP = 900;
+  const go = () => document.documentElement.classList.add("fg-enter-go");
   const FMIN = -60, FMAX = 60;
 
   const mm = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1);
@@ -222,6 +226,7 @@ void main() {
     drawStrands(r.width, r.height);
     dirty = true;
     if (ready) render();   // a resized canvas is blank until drawn: draw now, not next frame
+    else { gl.clearColor(ground[0], ground[1], ground[2], 1); gl.clear(gl.COLOR_BUFFER_BIT); }   // bare ground while the strands trace
   }
 
   // bold strands and nodes, in CSS pixels, masked like the stipple
@@ -269,6 +274,7 @@ void main() {
     gl.uniform4fv(U.uBox0, boxes[0]);
     gl.uniform4fv(U.uBox1, boxes[1]);
     gl.uniform1f(U.uFeather, 96 * view.dpr);
+    gl.uniform1f(U.uGain, gain);
     gl.uniform3fv(U.uGround, ground);
     gl.uniform3fv(U.uInk, ink);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -285,7 +291,13 @@ void main() {
     if (!visible || document.hidden) { last = t; return; }
     const dt = Math.min(0.1, (t - (last || t)) / 1000);
     last = t;
-    if (!paused) {
+    if (!ready) return;
+    if (gain < 1) {
+      const k = Math.min(1, Math.max(0, (t - Math.max(enterAt + TRACE, texAt)) / DEVELOP));
+      gain = reduce.matches ? 1 : 1 - (1 - k) ** 3;
+      dirty = true;
+    }
+    if (!paused && gain >= 1) {
       focus += dir * dt * 10;                      // the plane of focus moves 10 mm a second
       if (focus >= FMAX) { focus = FMAX; dir = -1; }
       if (focus <= FMIN) { focus = FMIN; dir = 1; }
@@ -324,26 +336,24 @@ void main() {
         fetch(base + "meta.json").then((r) => r.json()),
         fetch(base + "strands.json").then((r) => r.json()),
       ]);
-      await Promise.all([
-        texture(0, base + "layers-a.webp", true),
-        texture(1, base + "layers-b.webp", true),
-      ]);
-    } catch (e) { console.warn("FibreGraph hero:", e); fallback(); return; }
-    gl.uniform1i(U.tA, 0); gl.uniform1i(U.tB, 1); gl.uniform1i(U.tN0, 2); gl.uniform1i(U.tN1, 3);
+    } catch (e) { console.warn("FibreGraph hero:", e); fallback(); go(); return; }
 
     home = [meta.light.y, meta.light.z];
     light = home.slice();
     slider.min = String(FMIN); slider.max = String(FMAX);
     focus = Math.max(FMIN, Math.min(FMAX, focus));
     readColours();
-    ready = true;
     layout();
     setPaused(paused);
     stage.classList.add("live");
-    requestAnimationFrame(() => requestAnimationFrame(() => {   // strands draw themselves in once
+    // 1. the strands trace on the bare ground
+    enterAt = performance.now();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
       drawn = true;
       svg.querySelector(".fg-lines")?.classList.add("on");
     }));
+    // 2. the text comes in once they have been traced
+    setTimeout(go, reduce.matches ? 0 : TRACE);
 
     new ResizeObserver(layout).observe(stage);
     document.fonts?.ready.then(layout);
@@ -362,9 +372,20 @@ void main() {
     stage.addEventListener("pointerleave", () => { pointer = null; dirty = true; });
     slider.addEventListener("input", () => { focus = Number(slider.value); setPaused(true); dirty = true; });
     pauseBtn.addEventListener("click", () => setPaused(!paused));
-    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); fallback(); });
-
+    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); fallback(); go(); });
     requestAnimationFrame(tick);
+
+    // 3. the stipple develops once its textures are in and the strands have been traced
+    try {
+      await Promise.all([
+        texture(0, base + "layers-a.webp", true),
+        texture(1, base + "layers-b.webp", true),
+      ]);
+    } catch (e) { console.warn("FibreGraph hero:", e); fallback(); go(); return; }
+    gl.uniform1i(U.tA, 0); gl.uniform1i(U.tB, 1); gl.uniform1i(U.tN0, 2); gl.uniform1i(U.tN1, 3);
+    texAt = performance.now();
+    ready = true;
+    layout();
   }
 
   init();

@@ -73,3 +73,11 @@ main > section.fg-statement { padding-top: clamp(4rem, 8vw, 6.5rem); align-items
    behind the content: body and the sticky top bar share it (fixed), images cover it */
 html.fg-js body::after { display: none; }
 html.fg-js body, html.fg-js .top { background-image: var(--fg-grain); background-attachment: fixed; background-repeat: repeat; background-position: 0 0; }
+
+/* the dealt moment: the statement rests in grey (4.3:1 in both themes) and turns to ink word by word */
+.fg-wh .fg-w { color: var(--wh-rest); transition: color 200ms linear; }
+.fg-wh .fg-w.is-on { color: var(--ink); }
+.fg-wh em .fg-w.is-on { color: var(--ink-3); }
+:root { --wh-rest: #6f6d66; }   /* 4.3:1 on paper */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --wh-rest: #7a7872; } }
+:root[data-theme="dark"] { --wh-rest: #7a7872; }
