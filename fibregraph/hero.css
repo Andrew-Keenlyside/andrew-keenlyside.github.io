@@ -1,45 +1,45 @@
 /* FibreGraph hero: live stipple of streamlines behind the page's own hero text.
-   The canvas fills the hero; the text column keeps its place in the site's grid. */
+   The canvas fills the hero; the text column keeps its place in the site's grid. The view is cropped
+   close (z -32 to +39 mm fills the height), so the hero is shorter and wider than the site default. */
 
-.fg-hero { isolation: isolate; }
+.fg-hero { isolation: isolate; min-height: clamp(34rem, 44vw, calc(100svh - 3.2rem)); }
 .fg-field { position: absolute; inset: 0; z-index: 0; margin: 0; display: block; height: auto; }
 .fg-stage { position: absolute; inset: 0; overflow: hidden; touch-action: pan-y; }
 .fg-stage canvas, .fg-stage svg, .fg-stage .fg-static { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .fg-stage .fg-static { object-fit: cover; object-position: right center; }
 .fg-stage svg { overflow: visible; pointer-events: none; color: var(--ink); }
 
-/* bold strands draw in as their slab passes */
-.fg-strand { opacity: 0; transition: opacity 0.6s linear; }
-.fg-strand path { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke;
-  stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 1.4s var(--ease); }
-.fg-strand.on { opacity: 1; }
-.fg-strand.on path { stroke-dashoffset: 0; }
-.fg-strand circle { vector-effect: non-scaling-stroke; }
-.fg-strand .ring { fill: none; stroke: currentColor; stroke-width: 1.4; }
-.fg-strand .halo { fill: none; stroke: currentColor; stroke-width: 0.9; opacity: 0.55; }
-.fg-strand .dot { fill: currentColor; }
-.fg-strand .end { opacity: 0; transition: opacity 0.4s linear 0s; }
-.fg-strand.on .end { opacity: 1; transition-delay: 1.1s; }
+/* bold strands draw themselves in once, one after another; nodes follow */
+.fg-lines path { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 2.4s var(--ease) calc(var(--i) * 90ms); }
+.fg-lines.on path { stroke-dashoffset: 0; }
+.fg-lines circle { opacity: 0; transition: opacity 0.5s linear calc(1.6s + var(--i) * 80ms); }
+.fg-lines.on circle { opacity: 1; }
+.fg-lines .dot { fill: currentColor; }
+.fg-lines .ring { fill: none; stroke: currentColor; stroke-width: 1.3; }
+.fg-lines .halo { fill: none; stroke: currentColor; stroke-width: 0.8; }
+.fg-lines.on .halo { opacity: 0.55; }
 @media (prefers-reduced-motion: reduce) {
-  .fg-strand, .fg-strand path, .fg-strand .end { transition: none; }
+  .fg-lines path, .fg-lines circle { transition: none; }
 }
 
 /* instrument readouts on the image */
 .fg-hud { position: absolute; pointer-events: none; font: 400 0.75rem/1.45 var(--mono); color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.fg-coord { top: 1rem; right: var(--gutter); text-align: right; white-space: pre; }
-.fg-bar { left: auto; right: var(--gutter); top: 2.6rem; display: grid; gap: 0.3rem; justify-items: end; }
+.fg-coord { top: 1rem; right: var(--gutter); text-align: right; white-space: pre; min-height: 1.45em; }
+.fg-bar { right: var(--gutter); top: 2.6rem; display: grid; gap: 0.3rem; justify-items: end; }
 .fg-bar i { display: block; height: 5px; border: 1px solid currentColor; border-top: 0; }
 .fg-orient { right: var(--gutter); top: 4.9rem; display: grid; grid-template-columns: repeat(3, auto); place-items: center; gap: 0 0.3rem; font-size: 0.6875rem; }
 .fg-orient b { width: 18px; height: 18px; border: 1px solid currentColor; border-radius: 50%; position: relative; }
 .fg-orient b::before { content: ""; position: absolute; left: 50%; top: 15%; bottom: 15%; border-left: 1px solid currentColor; }
 .fg-orient b::after { content: ""; position: absolute; top: 50%; left: 15%; right: 15%; border-top: 1px solid currentColor; }
 
-.fg-field .readout { position: absolute; right: 0; bottom: clamp(1.5rem, 3vh, 2.5rem); z-index: 3; max-width: min(46rem, 60%); }
+.fg-field .readout { position: absolute; right: 0; bottom: clamp(1.25rem, 2.5vh, 2rem); z-index: 3; max-width: min(40rem, 52%); }
 .slice output { min-width: 5.5ch; }
 
 @media (max-width: 1100px) {
+  .fg-hero { min-height: 0; }
   .fg-field { position: static; }
-  .fg-stage { position: relative; inset: auto; aspect-ratio: 5 / 4; max-height: 78svh; width: 100%; }
+  .fg-stage { position: relative; inset: auto; aspect-ratio: 4 / 3; max-height: 70svh; width: 100%; }
   .fg-field .readout { position: static; max-width: none; padding-bottom: 0.5rem; }
   .fg-coord { top: 0.75rem; }
   .fg-bar { top: 2.3rem; }

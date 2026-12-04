@@ -17,7 +17,7 @@
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="../assets/fonts/SchibstedGrotesk-normal-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/GeistMono-normal-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="hero/tone.webp" as="image" type="image/webp">
+<link rel="preload" href="hero/layers-a.webp" as="image" type="image/webp">
 <link rel="stylesheet" href="../css/fonts.css">
 <link rel="stylesheet" href="../css/site.css">
 <link rel="stylesheet" href="hero.css">
@@ -50,20 +50,20 @@
     </p>
   </div>
 
-  <figure class="field fg-field" id="fg-field" data-base="hero/" data-start="6">
+  <figure class="field fg-field" id="fg-field" data-base="hero/" data-focus="-35">
     <div class="fg-stage" id="fg-stage">
       <canvas id="fg-canvas" aria-hidden="true"></canvas>
-      <svg id="fg-strands" aria-hidden="true" viewBox="0 0 960 529" preserveAspectRatio="xMaxYMid slice"></svg>
+      <svg id="fg-strands" aria-hidden="true"></svg>
       <noscript><picture><source srcset="hero/static-dark.jpg" media="(prefers-color-scheme: dark)"><img class="fg-static" src="hero/static-light.jpg" alt=""></picture></noscript>
-      <span class="fg-hud fg-coord" id="fg-coord" aria-hidden="true">x &minus;31.6 mm</span>
+      <span class="fg-hud fg-coord" id="fg-coord" aria-hidden="true"></span>
       <span class="fg-hud fg-bar" id="fg-bar" aria-hidden="true"><i></i>20 mm</span>
       <span class="fg-hud fg-orient" aria-hidden="true"><span></span><span>S</span><span></span><span>P</span><b></b><span>A</span><span></span><span>I</span><span></span></span>
     </div>
     <figcaption class="readout">
-      <span class="ro-label">Streamlines from FibreGraph in donor S-21-46, seen from the left: a 12&nbsp;mm slab, with the rest of the brain faint behind it. 50&nbsp;&micro;m run, MNI152 space. Move the pointer to move the light.</span>
+      <span class="ro-label">Streamlines from FibreGraph in donor S-21-46, seen from the left. The plane in focus moves from the left side of the brain to the right. 50&nbsp;&micro;m run, MNI152 space; move the pointer to move the light.</span>
       <span class="ro-controls">
-        <label class="slice" for="slice">x <output id="slice-out">&minus;31.6</output>&nbsp;mm
-          <input id="slice" type="range" min="0" max="23" value="6" step="1" aria-label="Slab position, left to right">
+        <label class="slice" for="slice">focus x <output id="slice-out">&minus;35.0</output>&nbsp;mm
+          <input id="slice" type="range" min="-60" max="60" value="-35" step="1" aria-label="Plane of focus, left to right">
         </label>
         <button class="pause" id="pause" type="button" aria-pressed="false">pause</button>
       </span>
