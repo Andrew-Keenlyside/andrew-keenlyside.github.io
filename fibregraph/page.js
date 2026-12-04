@@ -435,3 +435,31 @@ void main() {
   kick();
 })();
 
+// A thin bar along the top of the window that fills from left to right as the page is read: how far down
+// the page the reader is. It eases to its new length, so it fills steadily rather than in jumps.
+(() => {
+  "use strict";
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const bar = document.createElement("div");
+  bar.className = "fg-progress";
+  bar.setAttribute("aria-hidden", "true");
+  document.body.append(bar);
+  let shown = 0, running = false, last = 0;
+  const target = () => {
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    return max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+  };
+  const step = (t) => {
+    const dt = last ? Math.min(0.1, (t - last) / 1000) : 1 / 60;
+    last = t;
+    const goal = target(), d = goal - shown;
+    shown = reduce ? goal : shown + d * Math.min(1, dt * 6);
+    bar.style.transform = `scaleX(${shown.toFixed(4)})`;
+    if (Math.abs(goal - shown) > 0.0005) requestAnimationFrame(step); else { running = false; last = 0; }
+  };
+  const kick = () => { if (!running) { running = true; requestAnimationFrame(step); } };
+  window.addEventListener("scroll", kick, { passive: true });
+  window.addEventListener("resize", kick);
+  shown = target(); kick();
+})();
+
