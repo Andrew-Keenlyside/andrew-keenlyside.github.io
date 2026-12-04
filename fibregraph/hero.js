@@ -338,15 +338,18 @@ void main() {
     });
     return best;
   }
-  // picking a strand: it doubles in weight, the other strands and their nodes fade back; again to let go
-  let picked = -1;
-  function pick(i) {
-    picked = i === picked ? -1 : i;
-    lines.classList.toggle("has-pick", picked >= 0);
-    paths.forEach((p, k) => p.classList.toggle("pick", k === picked));
+  // a strand comes forward while the pointer is over it, and stays forward once clicked: it doubles in
+  // weight, the other strands and their nodes fade back. Moving off shows the clicked one again, if any.
+  let picked = -1, hovered = -1;
+  function show() {
+    const i = hovered >= 0 ? hovered : picked;
+    lines.classList.toggle("has-pick", i >= 0);
+    paths.forEach((p, k) => p.classList.toggle("pick", k === i));
+    for (const d of dots) d.el.classList.toggle("pick", d.strand === i && i >= 0);
     hits.forEach((h, k) => h.setAttribute("aria-pressed", String(k === picked)));
-    for (const d of dots) d.el.classList.toggle("pick", d.strand === picked && picked >= 0);
   }
+  function pick(i) { picked = i === picked ? -1 : i; show(); }
+  function hover(i) { if (i !== hovered) { hovered = i; show(); } }
   function drawStrands(w, h) {
     if (!lines) buildStrands();
     const s = view.pxmm / view.dpr;
@@ -494,12 +497,13 @@ void main() {
 
     stage.addEventListener("pointermove", (e) => {
       if (e.pointerType === "touch") return;
+      if (lines) hover(e.target.closest?.(".fg-hit") ? closestStrand(e) : -1);
       const r = stage.getBoundingClientRect();
       const s = view.pxmm / view.dpr;
       pointer = [view.y0 + (e.clientX - r.left) / s, view.z1 - (e.clientY - r.top) / s];
       dirty = true;
     });
-    stage.addEventListener("pointerleave", () => { pointer = null; dirty = true; });
+    stage.addEventListener("pointerleave", () => { pointer = null; dirty = true; if (lines) hover(-1); });
     stage.addEventListener("click", (e) => {
       const h = e.target.closest?.(".fg-hit");
       if (h) pick(closestStrand(e)); else if (picked >= 0) pick(picked);
