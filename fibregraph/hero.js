@@ -289,7 +289,7 @@ void main() {
   // bold strands and nodes, in CSS pixels, masked like the stipple. Built once; a resize or a late
   // font or texture only moves them, so the trace on load is never restarted or cut short.
   const NS = "http://www.w3.org/2000/svg";
-  let lines = null, paths = [], dots = [];
+  let lines = null, paths = [], dots = [], hits = [];
   const node = (tag, attrs, parent) => {
     const e = document.createElementNS(NS, tag);
     for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -305,11 +305,47 @@ void main() {
     </defs>`;
     lines = node("g", { mask: "url(#fg-mask)", class: "fg-lines" }, svg);
     paths = art.strands.map((st, i) => node("path", { pathLength: 1, style: `--i:${i}` }, lines));
+    // each node sits at the end of one strand: find which, so it stays with its strand when one is picked
+    const near = (n) => {
+      let best = -1, bd = 1;                         // within 1 mm of a strand's end
+      art.strands.forEach((st, i) => { for (const [y, z] of [st.p[0], st.p[st.p.length - 1]]) { const d = Math.hypot(y - n.y, z - n.z); if (d < bd) { bd = d; best = i; } } });
+      return best;
+    };
     art.nodes.forEach((n, i) => {
       const at = (cls) => ({ class: cls, style: `--i:${i}` });
       const parts = n.kind === "dot" ? [["dot", 1]] : n.kind === "ring" ? [["ring", 1]] : [["dot", 0.32], ["ring", 1], ["halo", 1.7]];
-      for (const [cls, k] of parts) dots.push({ n, k, el: node("circle", at(cls), lines) });
+      const strand = near(n);
+      for (const [cls, k] of parts) dots.push({ n, k, strand, el: node("circle", at(cls), lines) });
     });
+    // a wide invisible band along each strand to click or tap, reachable by keyboard too
+    hits = art.strands.map((st, i) => node("path", { class: "fg-hit", "data-i": i, tabindex: 0, role: "button",
+      "aria-pressed": "false", "aria-label": `Streamline ${i + 1} of ${art.strands.length}` }, svg));
+  }
+  // the strand nearest the pointer (the click bands of a bundle overlap, so the topmost band is not enough)
+  function closestStrand(e) {
+    const r = stage.getBoundingClientRect(), s = view.pxmm / view.dpr;
+    const px = e.clientX - r.left, py = e.clientY - r.top;
+    let best = 0, bd = Infinity;
+    art.strands.forEach((st, i) => {
+      for (let k = 1; k < st.p.length; k++) {
+        const ax = (st.p[k - 1][0] - view.y0) * s, ay = (view.z1 - st.p[k - 1][1]) * s;
+        const bx = (st.p[k][0] - view.y0) * s, by = (view.z1 - st.p[k][1]) * s;
+        const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L));
+        const d = Math.hypot(px - ax - t * dx, py - ay - t * dy);
+        if (d < bd) { bd = d; best = i; }
+      }
+    });
+    return best;
+  }
+  // picking a strand: it doubles in weight, the other strands and their nodes fade back; again to let go
+  let picked = -1;
+  function pick(i) {
+    picked = i === picked ? -1 : i;
+    lines.classList.toggle("has-pick", picked >= 0);
+    paths.forEach((p, k) => p.classList.toggle("pick", k === picked));
+    hits.forEach((h, k) => h.setAttribute("aria-pressed", String(k === picked)));
+    for (const d of dots) d.el.classList.toggle("pick", d.strand === picked && picked >= 0);
   }
   function drawStrands(w, h) {
     if (!lines) buildStrands();
@@ -326,8 +362,10 @@ void main() {
       el.setAttribute("width", none ? 0 : (b[2] - b[0]) / view.dpr); el.setAttribute("height", none ? 0 : (b[3] - b[1]) / view.dpr);
     });
     art.strands.forEach((st, i) => {
-      paths[i].setAttribute("d", "M" + st.p.map(([y, z]) => `${X(y)} ${Y(z)}`).join(" L"));
-      paths[i].setAttribute("stroke-width", Math.max(0.7, st.w * s).toFixed(2));
+      const d = "M" + st.p.map(([y, z]) => `${X(y)} ${Y(z)}`).join(" L");
+      paths[i].setAttribute("d", d);
+      paths[i].style.setProperty("--w", Math.max(0.7, st.w * s).toFixed(2) + "px");
+      hits[i].setAttribute("d", d);
     });
     for (const { n, k, el } of dots) {
       el.setAttribute("cx", X(n.y)); el.setAttribute("cy", Y(n.z)); el.setAttribute("r", (n.r * s * k).toFixed(2));
@@ -442,6 +480,7 @@ void main() {
     enterAt = performance.now();
     requestAnimationFrame(() => requestAnimationFrame(() => {
       lines?.classList.add("on");
+      setTimeout(() => lines?.classList.add("drawn"), 2200);   // after the trace: picking responds at once
     }));
     // 2. the text starts to fade in while they are still tracing
     setTimeout(go, reduce.matches ? 0 : START);
@@ -461,6 +500,15 @@ void main() {
       dirty = true;
     });
     stage.addEventListener("pointerleave", () => { pointer = null; dirty = true; });
+    stage.addEventListener("click", (e) => {
+      const h = e.target.closest?.(".fg-hit");
+      if (h) pick(closestStrand(e)); else if (picked >= 0) pick(picked);
+    });
+    svg.addEventListener("keydown", (e) => {
+      const h = e.target.closest?.(".fg-hit");
+      if (h && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pick(Number(h.dataset.i)); }
+      if (e.key === "Escape" && picked >= 0) pick(picked);
+    });
     slider.addEventListener("input", () => { focus = Number(slider.value); setPaused(true); dirty = true; });
     pauseBtn.addEventListener("click", () => setPaused(!paused));
     canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); fallback(); go(); });
