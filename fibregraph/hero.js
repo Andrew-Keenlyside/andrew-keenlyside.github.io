@@ -38,8 +38,9 @@
 in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
   const FS = `#version 300 es
 precision highp float;
-uniform sampler2D tA, tB;
-uniform float uTime, uCell;
+uniform sampler2D tA, tB, tN0, tN1;   // density layers; current and next random noise images
+uniform float uMixT, uCell;
+uniform vec2 uNoiseSize;
 uniform vec2 uRes, uOrigin, uFade;
 uniform vec4 uExtent, uBox0, uBox1;
 uniform vec3 uLight, uGround, uInk;
@@ -47,25 +48,18 @@ uniform float uPxmm, uTexPxmm, uFeather, uLod[5], uW[5];
 out vec4 colour;
 
 // low (not zero) inside a box where text sits, rising softly to 1 well outside it
-// PCG3D hash: independent random values per sample position and per frame (no tile, no drift)
-uvec3 pcg3d(uvec3 v) {
-  v = v * 1664525u + 1013904223u;
-  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-  v ^= v >> 16u;
-  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-  return v;
-}
-
 float clearOf(vec4 b, vec2 p) {
   vec2 d = max(b.xy - p, p - b.zw);
-  return mix(0.04, 1.0, smoothstep(-0.25 * uFeather, uFeather, max(d.x, d.y)));
+  float dist = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);   // rounded corners, no straight cut
+  return mix(0.04, 1.0, smoothstep(-0.3 * uFeather, uFeather, dist));
 }
 
 void main() {
   vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
   vec2 mm = vec2(uOrigin.x + fc.x / uPxmm, uOrigin.y - fc.y / uPxmm);            // (y, z) in mm
   vec2 uv = vec2((mm.x - uExtent.x) / (uExtent.y - uExtent.x), (uExtent.w - mm.y) / (uExtent.w - uExtent.z));
-  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+  float edge = min(min(mm.x - uExtent.x, uExtent.y - mm.x), min(mm.y - uExtent.z, uExtent.w - mm.y));
+  float inside = smoothstep(0.0, 4.0, edge);                                      // fade over 4 mm at the data's edge
   float lod0 = max(0.0, log2(uTexPxmm / uPxmm));                                  // texels per device pixel
 
   // layers away from the plane of focus are blurred (coarser mip) and dimmed
@@ -86,18 +80,22 @@ void main() {
   float T = (0.08 * lf + mass * lit + 0.25 * glow * lf) * inside;
   if (uFade.y > uFade.x) T *= smoothstep(uFade.x, uFade.y, fc.x);
   T *= clearOf(uBox0, fc) * clearOf(uBox1, fc);
+  // fade out towards the hero's top and bottom edges, so the grain never stops on a straight line
+  T *= smoothstep(0.0, 0.07 * uRes.y, fc.y) * smoothstep(0.0, 0.16 * uRes.y, uRes.y - fc.y);
   T = clamp(T, 0.0, 1.0);
 
-  // tone made of grain: one random threshold per cell (1 CSS px). Each cell draws a new value at
-  // its own random moment, about every 1.6 s, so only a few cells change in any frame: no flicker, no drift.
+  // tone made of grain: a random noise image the size of the canvas, one value per CSS pixel. Each cell
+  // fades to the next random image at its own moment (blue channel), so the grain changes softly, never all at once.
   float tt = pow(T, 1.15);
-  uvec2 cell = uvec2(floor(fc / uCell));
-  float phase = float(pcg3d(uvec3(cell, 7u)).x >> 8u) / 16777216.0;
-  uint epoch = uint(floor(uTime / 1.6 + phase));
-  uvec3 h = pcg3d(uvec3(cell, epoch));
-  float n = float(h.y >> 8u) / 16777216.0;
-  float strength = 0.45 + 0.55 * float(h.z >> 8u) / 16777216.0;   // each dot its own grey
-  float B = tt > 0.0 ? smoothstep(n - 0.2, n + 0.2, tt) : 0.0;   // soft threshold: cells near it print grey
+  vec2 nuv = (floor(fc / uCell) + 0.5) / uNoiseSize;
+  vec4 na = texture(tN0, nuv), nb = texture(tN1, nuv);
+  float sw = smoothstep(nb.b - 0.12, nb.b + 0.12, uMixT * 1.24 - 0.12);
+  float n = mix(na.r, nb.r, sw);
+  float strength = 0.45 + 0.55 * mix(na.g, nb.g, sw);                            // each dot its own grey
+  // soft threshold, so cells near it print grey. The band narrows towards tone 0 and 1, which keeps the
+  // average equal to the tone: faint areas stay faint and every fade stays a fade.
+  float w = max(1e-4, min(0.4, 2.0 * min(tt, 1.0 - tt)));
+  float B = clamp((tt - n) / w + 0.5, 0.0, 1.0);
   float ink = clamp(0.64 * B * strength + 0.36 * T, 0.0, 1.0);
   colour = vec4(mix(uGround, uInk, ink), 1.0);
 }`;
@@ -124,7 +122,7 @@ void main() {
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const U = {};
-  for (const n of ["tA", "tB", "uTime", "uCell", "uRes", "uOrigin", "uFade", "uExtent", "uBox0", "uBox1",
+  for (const n of ["tA", "tB", "tN0", "tN1", "uMixT", "uNoiseSize", "uCell", "uRes", "uOrigin", "uFade", "uExtent", "uBox0", "uBox1",
     "uLight", "uGround", "uInk", "uPxmm", "uTexPxmm", "uFeather", "uLod", "uW"]) U[n] = gl.getUniformLocation(prog, n);
 
   async function texture(unit, url, mip) {
@@ -161,7 +159,21 @@ void main() {
   let view = { cw: 1, ch: 1, dpr: 1, pxmm: 1, y0: 0, z1: 0 };   // device px; mm at the top-left corner
   let fade = [0, 0];
   let boxes = [[-9, -9, -9, -9], [-9, -9, -9, -9]];
-  let clock = 0;
+  // random noise images, one value per CSS pixel of the canvas: R threshold, G strength, B switch moment
+  const noise = { tex: [gl.createTexture(), gl.createTexture()], cur: 0, w: 0, h: 0, start: 0, mix: 0 };
+  function randomImage(tex, w, h) {
+    const data = new Uint8Array(w * h * 4);
+    for (let o = 0; o < data.length; o += 65536) crypto.getRandomValues(data.subarray(o, o + 65536));   // 64 KB per call
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+  }
+  function bindNoise() {
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, noise.tex[noise.cur]);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, noise.tex[1 - noise.cur]);
+  }
   let ground = [0.9, 0.9, 0.9], ink = [0.07, 0.07, 0.07];
   let dirty = true, last = 0, ready = false, drawn = false;
   const FMIN = -60, FMAX = 60;
@@ -187,6 +199,12 @@ void main() {
     const [vz0, vz1] = meta.view.z;
     const pxmm = ch / (vz1 - vz0);                          // the height shows z; the right edge sits at y = view.right
     view = { cw, ch, dpr, pxmm, y0: meta.view.right - cw / pxmm, z1: vz1 };
+    const nw = Math.ceil(r.width), nh = Math.ceil(r.height);
+    if (nw !== noise.w || nh !== noise.h) {
+      noise.w = nw; noise.h = nh;
+      randomImage(noise.tex[0], nw, nh); randomImage(noise.tex[1], nw, nh);
+      bindNoise();
+    }
 
     const over = getComputedStyle(field).position === "absolute";
     if (over && heroText) {
@@ -217,9 +235,13 @@ void main() {
     const box = (b) => b[2] < 0 ? "" : `<rect x="${b[0] / view.dpr}" y="${b[1] / view.dpr}" width="${(b[2] - b[0]) / view.dpr}" height="${(b[3] - b[1]) / view.dpr}" fill="#000"/>`;
     let html = `<defs>
       <linearGradient id="fg-fade" gradientUnits="userSpaceOnUse" x1="${f1 > f0 ? f0 : -2}" x2="${f1 > f0 ? f1 : -1}" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
+      <linearGradient id="fg-vfade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="${h}">
+        <stop offset="0" stop-color="#000"/><stop offset="0.07" stop-color="#000" stop-opacity="0"/>
+        <stop offset="0.84" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000"/></linearGradient>
       <filter id="fg-blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="28"/></filter>
       <mask id="fg-mask" maskUnits="userSpaceOnUse" x="-50" y="-50" width="${w + 100}" height="${h + 100}">
         <rect x="-50" y="-50" width="${w + 100}" height="${h + 100}" fill="url(#fg-fade)"/>
+        <rect x="-50" y="-50" width="${w + 100}" height="${h + 100}" fill="url(#fg-vfade)"/>
         <g filter="url(#fg-blur)">${box(boxes[0])}${box(boxes[1])}</g>
       </mask></defs><g mask="url(#fg-mask)" class="fg-lines${drawn ? " on" : ""}">`;
     art.strands.forEach((st, i) => {
@@ -246,12 +268,13 @@ void main() {
     gl.uniform1fv(U.uLod, c.map((x) => Math.min(Math.abs(x - focus) / 24 * 1.6, 3)));
     gl.uniform1fv(U.uW, c.map((x) => 0.12 + 0.88 * Math.exp(-(((x - focus) / 22) ** 2))));   // as in tools/fibregraph_hero.py
     gl.uniform3f(U.uLight, light[0], light[1], meta.light.r);
-    gl.uniform1f(U.uTime, clock);
+    gl.uniform1f(U.uMixT, noise.mix);
+    gl.uniform2f(U.uNoiseSize, noise.w, noise.h);
     gl.uniform1f(U.uCell, view.dpr);
     gl.uniform2f(U.uFade, fade[0], fade[1]);
     gl.uniform4fv(U.uBox0, boxes[0]);
     gl.uniform4fv(U.uBox1, boxes[1]);
-    gl.uniform1f(U.uFeather, 72 * view.dpr);
+    gl.uniform1f(U.uFeather, 96 * view.dpr);
     gl.uniform3fv(U.uGround, ground);
     gl.uniform3fv(U.uInk, ink);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -280,8 +303,18 @@ void main() {
     const k = reduce.matches ? 1 : Math.min(1, dt * 1.5);
     const ny = light[0] + (target[0] - light[0]) * k, nz = light[1] + (target[1] - light[1]) * k;
     if (Math.abs(ny - light[0]) + Math.abs(nz - light[1]) > 0.01) { light = [ny, nz]; dirty = true; }
-    // the grain changes cell by cell (see the shader), so it needs a frame whenever time moves on
-    if (!reduce.matches) { clock = (t / 1000) % 3600; dirty = true; }
+    // the grain fades cell by cell towards the next random image over 2 s, then a new one is made
+    if (!reduce.matches) {
+      if (!noise.start) noise.start = t;
+      noise.mix = (t - noise.start) / 2000;
+      if (noise.mix >= 1) {
+        noise.cur = 1 - noise.cur;                        // the faded-in image becomes the current one
+        randomImage(noise.tex[1 - noise.cur], noise.w, noise.h);
+        bindNoise();
+        noise.start = t; noise.mix = 0;
+      }
+      dirty = true;
+    }
     if (dirty) { dirty = false; render(); updateReadout(); }
   }
 
@@ -302,7 +335,7 @@ void main() {
         texture(1, base + "layers-b.webp", true),
       ]);
     } catch (e) { console.warn("FibreGraph hero:", e); fallback(); return; }
-    gl.uniform1i(U.tA, 0); gl.uniform1i(U.tB, 1);
+    gl.uniform1i(U.tA, 0); gl.uniform1i(U.tB, 1); gl.uniform1i(U.tN0, 2); gl.uniform1i(U.tN1, 3);
 
     home = [meta.light.y, meta.light.z];
     light = home.slice();
